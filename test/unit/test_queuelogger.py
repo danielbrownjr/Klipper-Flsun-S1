@@ -149,7 +149,161 @@ class QueueListenerTest(unittest.TestCase):
         self.emit('reopened')
         self.assertEqual(len(self.archives()), 1)
         self.assertEqual(self.archives()[0].read_bytes(), b'archived\n')
-        self.assertEqual(self.path.read_bytes(), b'reopened\n')
+        data = self.path.read_bytes()
+        self.assertIn(b'Log rollover', data)
+        self.assertTrue(data.endswith(b'reopened\n'))
+        self.assertEqual(data.count(b'Log rollover'), 1)
+        self.assertLessEqual(len(data), self.limit)
+
+    def test_cleanup_failure_at_startup_does_not_drop_records(self):
+        for index in range(1, 8):
+            (self.directory / ('klippy.log.2020-01-%02d' % index)
+             ).write_bytes(b'old')
+        blocked = self.directory / 'klippy.log.2020-01-01'
+        removable = self.directory / 'klippy.log.2020-01-02'
+        remove = queuelogger.os.remove
+
+        def remove_archive(path):
+            if Path(path) == blocked:
+                raise PermissionError(errno.EACCES, 'remove denied', path)
+            remove(path)
+
+        self.start()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with mock.patch.object(queuelogger.os, 'remove',
+                                   side_effect=remove_archive) as deletion:
+                self.emit('first')
+                self.emit('second')
+                self.assertEqual(deletion.call_count, 2)
+                self.assertEqual(self.path.read_bytes(), b'first\nsecond\n')
+                self.assertTrue(blocked.exists())
+                self.assertFalse(removable.exists())
+                self.assertEqual(stderr.getvalue().count(
+                    'retention incomplete'), 1)
+        self.listener.doRollover()
+        self.assertFalse(blocked.exists())
+        self.assertEqual(len(self.archives()), 5)
+
+    def test_cleanup_failure_at_rollover_preserves_header_and_records(self):
+        for index in range(1, 6):
+            (self.directory / ('klippy.log.2020-01-%02d' % index)
+             ).write_bytes(b'old')
+        self.start()
+        self.listener.set_rollover_info('config', 'config evidence')
+        self.emit('x' * (self.limit - 1))
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with mock.patch.object(queuelogger.os, 'remove', side_effect=
+                                   PermissionError(errno.EACCES, 'denied')
+                                   ) as deletion:
+                self.emit('trigger')
+                self.emit('after')
+                self.assertEqual(deletion.call_count, 1)
+        data = self.path.read_bytes()
+        self.assertIn(b'Log rollover', data)
+        self.assertIn(b'config evidence', data)
+        self.assertTrue(data.endswith(b'trigger\nafter\n'))
+        self.assertEqual(len(self.archives()), 6)
+        self.assertEqual(stderr.getvalue().count('retention incomplete'), 1)
+        self.assertNotIn('Logging error', stderr.getvalue())
+
+    def test_cleanup_external_deletion_race_is_harmless(self):
+        for index in range(1, 7):
+            (self.directory / ('klippy.log.2020-01-%02d' % index)
+             ).write_bytes(b'old')
+        remove = queuelogger.os.remove
+
+        def disappeared(path):
+            remove(path)
+            raise FileNotFoundError(errno.ENOENT, 'already gone', path)
+
+        self.start()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with mock.patch.object(queuelogger.os, 'remove',
+                                   side_effect=disappeared):
+                self.emit('first')
+                self.emit('second')
+        self.assertEqual(self.path.read_bytes(), b'first\nsecond\n')
+        self.assertEqual(len(self.archives()), 5)
+        self.assertEqual(stderr.getvalue(), '')
+
+    def test_cleanup_scan_failure_does_not_block_normal_write(self):
+        self.start()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with mock.patch.object(self.listener, 'getFilesToDelete',
+                                   side_effect=PermissionError('scan denied')
+                                   ) as scan:
+                self.emit('first')
+                self.emit('second')
+                self.assertEqual(scan.call_count, 1)
+        self.assertEqual(self.path.read_bytes(), b'first\nsecond\n')
+        self.assertEqual(stderr.getvalue().count('retention incomplete'), 1)
+
+    def test_partial_header_write_resumes_without_duplication(self):
+        self.start()
+        self.listener.set_rollover_info('config', 'config evidence')
+        self.emit('original')
+        original_open = self.listener._open
+
+        def open_with_failure():
+            stream = original_open()
+            wrapped = mock.Mock(wraps=stream)
+            attempts = 0
+
+            def write(data):
+                nonlocal attempts
+                attempts += 1
+                if attempts == 1:
+                    return stream.write(data[:10])
+                if attempts == 2:
+                    raise OSError(errno.ENOSPC, 'header write failed')
+                return stream.write(data)
+
+            wrapped.write.side_effect = write
+            return wrapped
+
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            with mock.patch.object(self.listener, '_open',
+                                   side_effect=open_with_failure):
+                self.emit('x' * self.limit)
+        self.assertIn('header write failed', stderr.getvalue())
+        self.assertEqual(len(self.path.read_bytes()), 10)
+        self.emit('recovered')
+        data = self.path.read_bytes()
+        self.assertEqual(data.count(b'Log rollover'), 1)
+        self.assertIn(b'config evidence', data)
+        self.assertTrue(data.endswith(b'recovered\n'))
+        self.assertLessEqual(len(data), self.limit)
+
+    def test_rollover_prunes_before_reopening_under_space_pressure(self):
+        for index in range(1, 6):
+            (self.directory / ('klippy.log.2020-01-%02d' % index)
+             ).write_bytes(b'old')
+        self.start()
+        self.emit('x' * (self.limit - 1))
+        original_open = self.listener._open
+
+        def open_when_space_available():
+            if len(self.archives()) > 5:
+                raise OSError(errno.ENOSPC, 'no space until cleanup')
+            return original_open()
+
+        with mock.patch.object(self.listener, '_open',
+                               side_effect=open_when_space_available):
+            self.emit('trigger')
+        self.assertEqual(len(self.archives()), 5)
+        self.assertIn(b'Log rollover', self.path.read_bytes())
+        self.assertTrue(self.path.read_bytes().endswith(b'trigger\n'))
+
+    def test_small_remaining_byte_budget(self):
+        self.start()
+        for limit in range(len(queuelogger.TRUNCATED) + 1):
+            data = self.listener._bounded_data(b'x' * 100, limit)
+            self.assertLessEqual(len(data), limit)
+            data.decode('utf-8')
 
     def test_production_budget_with_sparse_archives(self):
         limit = 32 * 1024 * 1024
