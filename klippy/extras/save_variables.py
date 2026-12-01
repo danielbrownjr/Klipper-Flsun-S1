@@ -4,16 +4,19 @@
 # Copyright (C) 2016-2020  Kevin O'Connor <kevin@koconnor.net>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import os, logging, ast, configparser
+import os, logging, ast, configparser, stat, threading
+if __package__ == "extras":
+    import atomic_file
+else:
+    from .. import atomic_file
 
 class SaveVariables:
     def __init__(self, config):
         self.printer = config.get_printer()
         self.filename = os.path.expanduser(config.get('filename'))
         self.allVariables = {}
+        self._save_lock = threading.Lock()
         try:
-            if not os.path.exists(self.filename):
-                open(self.filename, "w").close()
             self.loadVariables()
         except self.printer.command_error as e:
             raise config.error(str(e))
@@ -22,9 +25,17 @@ class SaveVariables:
                                desc=self.cmd_SAVE_VARIABLE_help)
     def loadVariables(self):
         allvars = {}
-        varfile = configparser.ConfigParser()
+        varfile = configparser.ConfigParser(interpolation=None)
         try:
-            varfile.read(self.filename)
+            try:
+                fd = os.open(self.filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except FileNotFoundError:
+                pass
+            else:
+                with os.fdopen(fd) as source:
+                    if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                        raise OSError("Variable file must be a regular file")
+                    varfile.read_file(source)
             if varfile.has_section('Variables'):
                 for name, val in varfile.items('Variables'):
                     allvars[name] = ast.literal_eval(val)
@@ -35,30 +46,41 @@ class SaveVariables:
         self.allVariables = allvars
     cmd_SAVE_VARIABLE_help = "Save arbitrary variables to disk"
     def cmd_SAVE_VARIABLE(self, gcmd):
+        if not self._save_lock.acquire(blocking=False):
+            raise gcmd.error("Another SAVE_VARIABLE is in progress")
+        try:
+            self._save(gcmd)
+        finally:
+            self._save_lock.release()
+
+    def _save(self, gcmd):
         varname = gcmd.get('VARIABLE')
-        if (varname.lower() != varname):
-            raise gcmd.error("VARIABLE must not contain upper case")
+        if not varname or varname.lower() != varname or any(
+                token in varname for token in "\r\n=:[#;") or varname.strip() != varname:
+            raise gcmd.error("Invalid lower-case VARIABLE name")
         value = gcmd.get('VALUE')
         try:
             value = ast.literal_eval(value)
-        except ValueError as e:
+            ast.literal_eval(repr(value))
+        except (ValueError, SyntaxError):
             raise gcmd.error("Unable to parse '%s' as a literal" % (value,))
         newvars = dict(self.allVariables)
         newvars[varname] = value
         # Write file
-        varfile = configparser.ConfigParser()
+        varfile = configparser.ConfigParser(interpolation=None)
         varfile.add_section('Variables')
         for name, val in sorted(newvars.items()):
             varfile.set('Variables', name, repr(val))
         try:
-            f = open(self.filename, "w")
-            varfile.write(f)
-            f.close()
-        except:
+            atomic_file.replace_text(self.filename, varfile.write)
+        except atomic_file.DurabilityUncertain as exc:
+            self.allVariables = newvars
+            raise gcmd.error(str(exc))
+        except OSError:
             msg = "Unable to save variable"
             logging.exception(msg)
             raise gcmd.error(msg)
-        self.loadVariables()
+        self.allVariables = newvars
     def get_status(self, eventtime):
         return {'variables': self.allVariables}
 
