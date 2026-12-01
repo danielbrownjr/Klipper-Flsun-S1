@@ -336,5 +336,21 @@ class ShutdownTests(unittest.TestCase):
         self.assertEqual(self.targets['extruder'], 210.)
 
 
+    def test_missing_heater_status_during_power_loss_falls_back_to_all_off(self):
+        self.heaters.heaters["heater_bed_2"].get_status.side_effect = KeyError("status")
+        with self.assertRaises(KeyError):
+            self.press()
+        self.assert_off()
+        self.assertFalse(self.saved)
+        self.printer.invoke_shutdown.assert_any_call("FLSUN power-loss sequence failed")
+
+    def test_repeated_handler_call_can_replace_original_recovery_targets(self):
+        self.press()
+        self.assertEqual(self.saved["bed_temp_out"], 65.)
+        self.press()
+        self.assert_off()
+        self.assertEqual(self.saved["bed_temp_out"], 0.)
+
+
 if __name__ == '__main__':
     unittest.main()

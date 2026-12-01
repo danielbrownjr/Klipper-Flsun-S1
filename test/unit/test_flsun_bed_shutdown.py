@@ -130,5 +130,38 @@ class BedShutdownTests(unittest.TestCase):
         self.assertEqual(self.targets, [60., 65.])
 
 
+    def test_m190_sets_both_before_waiting_sequentially(self):
+        events = []
+        def inner(heater, target, wait):
+            self.set_inner(heater, target, wait)
+            events.append(("inner", target, wait))
+        def outer(command):
+            self.set_outer(command)
+            events.append(("outer", command.get_float("TARGET"),
+                           bool(command.get_int("WAIT"))))
+        self.printer.lookup_object("heaters").set_temperature.side_effect = inner
+        self.dispatch.register_command("SET_HEATER_TEMPERATURE", None)
+        self.dispatch.register_command("SET_HEATER_TEMPERATURE", outer)
+        self.run_command("M190 S52")
+        self.assertEqual(events, [
+            ("inner", 52., False), ("outer", 52., False),
+            ("inner", 52., True), ("outer", 52., True),
+        ])
+        events.clear()
+        self.run_command("M190 S54 B1")
+        self.assertEqual(self.targets, [52., 54.])
+        self.assertEqual(events, [("outer", 54., False), ("outer", 54., True)])
+
+    def test_m190_error_in_first_wait_leaves_both_targets_set(self):
+        def inject(heater, target, wait):
+            if wait:
+                raise self.dispatch.error("injected first wait error")
+            self.set_inner(heater, target, wait)
+        self.printer.lookup_object("heaters").set_temperature.side_effect = inject
+        with self.assertRaisesRegex(self.dispatch.error, "injected first wait"):
+            self.run_command("M190 S52")
+        self.assertEqual(self.targets, [52., 52.])
+
+
 if __name__ == '__main__':
     unittest.main()
