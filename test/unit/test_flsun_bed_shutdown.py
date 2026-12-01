@@ -97,10 +97,30 @@ class BedShutdownTests(unittest.TestCase):
         self.assertEqual(self.targets, [60., 65.])
 
     def test_invalid_parsed_zone_is_rejected(self):
-        for zone in ('1.5', '-2', '3', 'NAN', 'INF'):
+        for zone in ('1.5', '-2', '3'):
             with self.subTest(zone=zone), self.assertRaises(gcode.CommandError):
                 self.run_command('M140 S0 B' + zone)
         self.assertEqual(self.targets, [60., 65.])
+
+    def test_zero_with_extra_words_clears_both_zones(self):
+        for mode in (0, 1):
+            self.macro.variables['inner_bed_only'] = mode
+            for extra in ('T0', 'R0', 'H0', 'P0', 'BNAN', 'BINF'):
+                with self.subTest(mode=mode, extra=extra):
+                    self.targets[:] = [60., 65.]
+                    self.run_command('M140 S0 ' + extra)
+                    self.assertEqual(self.targets, [0., 0.])
+
+    def test_zero_with_valid_explicit_zone_and_extra_word(self):
+        self.run_command('M140 S0 B1 T0')
+        self.assertEqual(self.targets, [60., 0.])
+
+    def test_nonzero_unknown_words_and_empty_s_are_rejected(self):
+        for command in ('M140 S60 T0', 'M140 S60 BNAN', 'M140 S',
+                        'M140 SNAN', 'M140 B1 T0'):
+            with self.subTest(command=command), self.assertRaises(gcode.CommandError):
+                self.run_command(command)
+            self.assertEqual(self.targets, [60., 65.])
 
     def test_invalid_parsed_temperature_is_rejected(self):
         for temperature in ('NAN', 'INF', '-INF', 'WRONG', '1E309'):
