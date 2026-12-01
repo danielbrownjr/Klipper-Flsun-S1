@@ -55,6 +55,8 @@ class PrinterHeaterBed:
             if zone != 0.:
                 selected.append(heaters.lookup_heater('heater_bed_2'))
             for heater in selected:
+                if self.printer.is_shutdown():
+                    raise gcmd.error('M190 interrupted by shutdown')
                 heaters.set_temperature(heater, target, False)
             if not target:
                 return

@@ -125,3 +125,24 @@ class WaitTests(unittest.TestCase):
             self.command()
         self.assertEqual(self.targets(), (60, 0, 0))
         self.printer.invoke_shutdown.assert_called_once()
+
+    def test_shutdown_while_staging_prevents_second_activation(self):
+        def stage(heater, value, wait):
+            self.set_target(heater, value, wait)
+            if heater is self.inner:
+                self.printer.is_shutdown.return_value = True
+        self.heaters.set_temperature.side_effect = stage
+        with self.assertRaisesRegex(gcode.CommandError, "interrupted"):
+            self.command()
+        self.assertNotIn(("set", self.outer), self.order)
+        self.assertEqual(self.targets(), (0, 0, 0))
+
+    def test_second_positive_setter_failure_clears_already_staged_inner(self):
+        def stage(heater, value, wait):
+            if heater is self.outer:
+                raise gcode.CommandError("rejected target")
+            self.set_target(heater, value, wait)
+        self.heaters.set_temperature.side_effect = stage
+        with self.assertRaisesRegex(gcode.CommandError, "rejected target"):
+            self.command()
+        self.assertEqual(self.targets(), (0, 0, 0))
