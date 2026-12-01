@@ -8,8 +8,31 @@ class FLSUNThermalShutdown:
     def __init__(self, config):
         self.printer = config.get_printer()
         self.gcode = self.printer.lookup_object('gcode')
+        # Both entry-point files declare this module. Reject an incomplete
+        # configuration rather than silently dispatching an unknown command.
+        for section, option, expected in (
+                ('gcode_button power_loss', 'press_gcode', '_FLSUN_POWER_LOSS'),
+                ('gcode_macro CANCEL_PRINT', 'gcode',
+                 '_FLSUN_CANCEL_PRINT {rawparams}'),
+                ('gcode_macro CANCEL_PRINT', 'rename_existing', 'CANCEL_PRINT_BASE')):
+            value = config.getsection(section).get(option, '', note_valid=False)
+            if value.strip() != expected:
+                raise self.printer.config_error(
+                    'Incomplete FLSUN thermal shutdown configuration: %s %s'
+                    % (section, option))
+        self.printer.register_event_handler('klippy:connect', self._check_commands)
         self.gcode.register_command('_FLSUN_POWER_LOSS', self.cmd_power_loss)
         self.gcode.register_command('_FLSUN_CANCEL_PRINT', self.cmd_cancel)
+
+    def _check_commands(self):
+        # During connect, the dispatcher has not switched to its ready map.
+        # Continuations have no rename_existing and are registered at load.
+        for name in ('_FLSUN_POWER_LOSS_AFTER_OFF',
+                     '_FLSUN_CANCEL_PRINT_AFTER_OFF',
+                     '_SAVE_POWER_LOSS_PARAMS', '_CLEAR_POWER_LOSS_PARAMS'):
+            if name not in self.gcode.ready_gcode_handlers:
+                raise self.printer.config_error(
+                    'Incomplete FLSUN thermal shutdown configuration: missing %s' % name)
 
     def _off(self):
         self.printer.lookup_object('heaters').turn_off_all_heaters()
@@ -54,12 +77,36 @@ class FLSUNThermalShutdown:
             self._fail_closed('FLSUN power-loss sequence failed')
             raise
 
+    def _print_inactive(self):
+        # A cancelled SD print can have no active worker but still be paused.
+        # Only suppress shutdown when every status is known and inactive.
+        now = self.printer.get_reactor().monotonic()
+        sd = self.printer.lookup_object('virtual_sdcard')
+        paused = self.printer.lookup_object('pause_resume').get_status(now)
+        stats = self.printer.lookup_object('print_stats').get_status(now)
+        return (sd.is_active() is False and paused['is_paused'] is False
+                and stats['state'] in ('standby', 'complete', 'cancelled', 'error'))
+
     def cmd_cancel(self, gcmd):
         try:
             self._off()
+        except Exception:
+            self._fail_closed('FLSUN cancel heater target clear failed')
+            raise
+        try:
+            if 'CANCEL_PRINT_BASE' not in self.gcode.ready_gcode_handlers:
+                raise gcmd.error('FLSUN cancel base command missing')
             self.gcode.run_script_from_command(
                 '_FLSUN_CANCEL_PRINT_AFTER_OFF '
                 + gcmd.get_raw_command_parameters())
+        except self.gcode.error:
+            try:
+                self._off()
+                if not self._print_inactive():
+                    self.printer.invoke_shutdown('FLSUN cancel sequence failed')
+            except Exception:
+                self._fail_closed('FLSUN cancel safety state unavailable')
+            raise
         except Exception:
             self._fail_closed('FLSUN cancel sequence failed')
             raise
