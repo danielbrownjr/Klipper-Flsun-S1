@@ -352,5 +352,16 @@ class ShutdownTests(unittest.TestCase):
         self.assertEqual(self.saved["bed_temp_out"], 0.)
 
 
+    def test_repeated_target_clear_exception_falls_back_to_printer_shutdown(self):
+        self.heaters.heaters["extruder"].set_temp.side_effect = RuntimeError("target")
+        with self.assertRaises(RuntimeError):
+            self.press()
+        # The current heater loop aborts at the first failed setter. This tests
+        # fallback dispatch, not that the remaining physical outputs are off.
+        self.assertEqual(self.targets["heater_bed"], 60.)
+        self.assertEqual(self.targets["heater_bed_2"], 65.)
+        self.printer.invoke_shutdown.assert_any_call("FLSUN power-loss sequence failed")
+
+
 if __name__ == '__main__':
     unittest.main()
