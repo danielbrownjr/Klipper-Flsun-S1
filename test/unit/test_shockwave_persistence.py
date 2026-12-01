@@ -140,3 +140,32 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(CommandError):
             instance.cmd_SAVE_VARIABLE(self.command("[1e999]"))
         self.assertEqual(self.variables.read_text(), self.original)
+
+    def test_new_file_has_private_mode_and_is_readable_after_restart(self):
+        self.variables.unlink()
+        instance = save_variables.SaveVariables(self.access)
+        instance.cmd_SAVE_VARIABLE(self.command())
+        self.assertEqual(self.variables.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(save_variables.SaveVariables(self.access).allVariables,
+                         {"checkpoint": 2})
+
+    def test_file_sync_failure_preserves_prior_version(self):
+        instance = save_variables.SaveVariables(self.access)
+        with patch.object(os, "fsync", side_effect=OSError(errno.EIO, "injected")):
+            with self.assertRaises(CommandError):
+                instance.cmd_SAVE_VARIABLE(self.command())
+        self.assertEqual(self.variables.read_text(), self.original)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()),
+                         ["printer.cfg", "variables.cfg"])
+
+    def test_existing_backup_name_is_never_overwritten(self):
+        instance = self.autosave()
+        backup = self.root / "printer-test.cfg"
+        backup.write_text("prior backup")
+        original = self.config.read_text()
+        with patch.object(configfile.time, "strftime", return_value="-test"):
+            with self.assertRaises(CommandError):
+                instance.cmd_SAVE_CONFIG(self.command())
+        self.assertEqual(self.config.read_text(), original)
+        self.assertEqual(backup.read_text(), "prior backup")
+        self.assertFalse(self.restarts)
