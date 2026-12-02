@@ -1039,6 +1039,11 @@ control:
 min_temp:
 max_temp:
 #   See the "extruder" section for a description of the above parameters.
+#m190_wait_timeout: 900
+#   FLSUN M190 maximum time, in seconds, shared across both selected bed
+#   zones. Must be finite, greater than zero and no more than 3600.
+#   Applies to heating and passive cooling waits. At expiry the command
+#   errors and invokes failed-wait heater cleanup.
 ```
 
 ## Bed level support

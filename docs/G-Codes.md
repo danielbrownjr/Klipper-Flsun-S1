@@ -26,9 +26,21 @@ Klipper supports the following standard G-Code commands:
   - Note: M109 always waits for temperature to settle at requested
     value
 - Set bed temperature: `M140 [S<temperature>]`
-- Set bed temperature and wait: `M190 S<temperature>`
-  - Note: M190 always waits for temperature to settle at requested
-    value
+- Set bed temperature and wait: `M190 [S<temperature>] [B<-1|0|1>]`
+  - On FLSUN dual-zone beds, omit B or use B=-1 for both zones, B=0
+    for inner, and B=1 for outer. Signed zero or omitted S turns off
+    the selected zones without waiting.
+  - A positive S uses each selected heater's existing settling rule.
+    A PID-controlled bed above its settle band waits for passive cooling.
+    There is no active cooling command or separate cooling timeout.
+  - The selected zones share one monotonic time budget starting before
+    targets are set. `[heater_bed] m190_wait_timeout` is in seconds,
+    defaults to 900, and accepts finite values greater than zero through
+    3600. At expiry or an unexpected target change, M190 errors and
+    invokes failed-wait heater cleanup. A virtual-SD job stops processing
+    further lines through its existing error path.
+  - Ordinary queued cancel shares the G-code mutex. The timeout depends
+    on a responsive reactor and is not an independent emergency stop.
 - Set fan speed: `M106 S<value>`
 - Turn fan off: `M107`
 - Emergency stop: `M112`

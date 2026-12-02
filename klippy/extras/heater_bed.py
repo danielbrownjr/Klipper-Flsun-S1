@@ -8,9 +8,19 @@ import logging
 import math
 
 
+M190_WAIT_TIMEOUT = 900.
+M190_MAX_WAIT_TIMEOUT = 3600.
+
+
 class PrinterHeaterBed:
     def __init__(self, config):
         self.printer = config.get_printer()
+        self.m190_wait_timeout = config.getfloat(
+            'm190_wait_timeout', M190_WAIT_TIMEOUT, above=0.,
+            maxval=M190_MAX_WAIT_TIMEOUT)
+        if not math.isfinite(self.m190_wait_timeout):
+            raise config.error('m190_wait_timeout must be finite')
+        self.m190_wait_active = False
         pheaters = self.printer.load_object(config, 'heaters')
         self.heater = pheaters.setup_heater(config, 'B')
         self.get_status = self.heater.get_status
@@ -41,12 +51,16 @@ class PrinterHeaterBed:
                 gcode.run_script_from_command("SET_HEATER_TEMPERATURE HEATER=heater_bed_2 TARGET=%f WAIT=1" % temp)
         # End FLSUN Changes
     def cmd_M190(self, gcmd):
+        if set(gcmd.get_command_parameters()) - {'M', 'N', '*', 'S', 'B'}:
+            raise gcmd.error('Unexpected M190 parameter')
         target = gcmd.get_float('S', 0.)
         zone = gcmd.get_float('B', -1.)
         if not math.isfinite(target) or target < 0. or zone not in (-1., 0., 1.):
             raise gcmd.error('Invalid M190 target or bed selector')
         if self.printer.is_shutdown():
             raise gcmd.error('Cannot start M190 during shutdown')
+        if target and self.m190_wait_active:
+            raise gcmd.error('Cannot start another M190 during a bed wait')
         heaters = self.printer.lookup_object('heaters')
         selected = []
         if zone != 1.:
@@ -60,33 +74,45 @@ class PrinterHeaterBed:
             if target and not heater.min_temp <= target <= heater.max_temp:
                 raise gcmd.error('M190 target out of range for a selected heater')
 
+        reactor = self.printer.get_reactor()
+        deadline = (reactor.monotonic() + self.m190_wait_timeout
+                    if target else None)
+
+        def check_deadline(eventtime):
+            if self.printer.is_shutdown():
+                raise gcmd.error('M190 interrupted by shutdown')
+            if eventtime >= deadline:
+                raise gcmd.error('M190 bed wait timed out')
+
+        def check_wait(eventtime):
+            if any(heater.get_status(eventtime)['target'] != target
+                   for heater in selected):
+                raise gcmd.error('M190 target changed during wait')
+            check_deadline(eventtime)
+            return True
+
+        if target:
+            self.m190_wait_active = True
         try:
             for heater in selected:
                 if self.printer.is_shutdown():
                     raise gcmd.error('M190 interrupted by shutdown')
+                if target:
+                    check_deadline(reactor.monotonic())
                 heaters.set_temperature(heater, target, False)
             if not target:
                 return
 
-            reactor = self.printer.get_reactor()
-
-            def unchanged(eventtime):
-                return all(heater.get_status(eventtime)['target'] == target
-                           for heater in selected)
-
             for heater in selected:
-                if self.printer.is_shutdown():
-                    raise gcmd.error('M190 interrupted by shutdown')
-                if not unchanged(reactor.monotonic()):
-                    raise gcmd.error('M190 target changed during wait')
-                heaters._wait_for_temperature(heater, unchanged)
-                if not unchanged(reactor.monotonic()):
-                    raise gcmd.error('M190 target changed during wait')
-            if self.printer.is_shutdown():
-                raise gcmd.error('M190 interrupted by shutdown')
+                check_wait(reactor.monotonic())
+                heaters._wait_for_temperature(heater, check_wait, deadline)
+                check_wait(reactor.monotonic())
         except Exception:
             self._clear_failed_wait(heaters)
             raise
+        finally:
+            if target:
+                self.m190_wait_active = False
 
     def _clear_failed_wait(self, heaters):
         failed = False

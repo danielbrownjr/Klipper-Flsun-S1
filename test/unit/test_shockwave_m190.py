@@ -43,6 +43,7 @@ class WaitTests(unittest.TestCase):
         self.dispatch = gcode.GCodeDispatch(self.printer)
         bed = heater_bed.PrinterHeaterBed.__new__(heater_bed.PrinterHeaterBed)
         bed.heater, bed.printer = self.inner, self.printer
+        bed.m190_wait_timeout, bed.m190_wait_active = 900., False
         self.dispatch.register_command("M190", bed.cmd_M190)
         self.dispatch.register_command("SET_HEATER_TEMPERATURE", self.set_outer)
         self.printer.lookup_object.side_effect = {"gcode": self.dispatch,
@@ -50,7 +51,7 @@ class WaitTests(unittest.TestCase):
         self.dispatch._handle_ready()
         self.wait_hook = lambda _: None
 
-    def wait(self, heater, guard):
+    def wait(self, heater, guard, deadline):
         if guard(2.):
             self.order.append(("wait", heater))
             self.wait_hook(heater)
@@ -197,6 +198,7 @@ class RealWaitTests(unittest.TestCase):
                                               "toolhead": Mock()}.__getitem__
         bed = heater_bed.PrinterHeaterBed.__new__(heater_bed.PrinterHeaterBed)
         bed.printer, bed.heater = printer, controller.heaters["heater_bed"]
+        bed.m190_wait_timeout, bed.m190_wait_active = 900., False
         dispatch.register_command("M190", bed.cmd_M190)
         rearm = Mock()
         dispatch.register_command("REARM", rearm)
