@@ -1,6 +1,9 @@
 """Test grouped writes, recovery compatibility and transactional fault semantics."""
 
 import os
+import hashlib
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -99,3 +102,39 @@ class CheckpointTests(unittest.TestCase):
         self.path.write_bytes(b"x" * (recovery_checkpoint.MAX_BYTES + 1))
         with self.assertRaisesRegex(ValueError, "byte limit"):
             recovery_checkpoint.CheckpointStore(self.path)
+
+    def test_legacy_import_namespace(self):
+        root = Path(__file__).resolve().parents[2]
+        subprocess.run([sys.executable, "-c", "import recovery_checkpoint"],
+                       cwd=root / "klippy", timeout=5, check=True)
+
+    def test_nonregular_descriptor_is_closed_on_every_attempt(self):
+        self.path.mkdir()
+        before = len(os.listdir("/proc/self/fd"))
+        for _ in range(5):
+            with self.assertRaises(OSError):
+                recovery_checkpoint.CheckpointStore(self.path)
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+    def test_checksum_schema_and_order_are_independent_gates(self):
+        self.store.commit(record(1))
+        original = self.path.read_bytes()
+        checksum, raw = original.split(b"\n", 1)
+        stale_digest = checksum + b"\n" + raw.replace(b"example", b"another")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            recovery_checkpoint._decode(stale_digest)
+
+        def checked(payload):
+            return hashlib.sha256(payload).hexdigest().encode() + b"\n" + payload
+
+        bad_payloads = [
+            (raw.replace(b'"version":1', b'"version":2'), "version"),
+            (raw.replace(b'"previous":null', b'"previous":null,"extra":0'), "envelope"),
+            (raw.replace(b'"previous":null', b'"previous":' +
+                         recovery_checkpoint._canonical(record(2))), "order"),
+            (raw.replace(b'"generation":1', b'"generation":1,"generation":1'), "duplicate"),
+            (raw.replace(b'"offset":20', b'"offset":true'), "counter"),
+        ]
+        for payload, expected in bad_payloads:
+            with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, expected):
+                recovery_checkpoint._decode(checked(payload))

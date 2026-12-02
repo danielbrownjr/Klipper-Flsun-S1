@@ -3,11 +3,12 @@
 import hashlib
 import json
 import math
-import os
-import stat
 import threading
 
-from . import atomic_file
+if __package__:
+    from . import atomic_file
+else:
+    import atomic_file
 
 
 MAX_BYTES = 4096
@@ -85,12 +86,10 @@ class CheckpointStore:
         self._lock = threading.Lock()
         self._data = None
         try:
-            fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            source = atomic_file.open_regular(filename, "rb")
         except FileNotFoundError:
             return
-        with os.fdopen(fd, "rb") as source:
-            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-                raise OSError("checkpoint must be a regular file")
+        with source:
             self._data = source.read(MAX_BYTES + 1)
             _decode(self._data)
 
