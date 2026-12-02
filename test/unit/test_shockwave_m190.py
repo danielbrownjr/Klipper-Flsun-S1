@@ -12,6 +12,7 @@ class Heater:
     def __init__(self, target):
         self.target = target
         self.fail_off = False
+        self.min_temp, self.max_temp = 0., 100.
 
     def set_temp(self, value):
         if value == 0 and self.fail_off:
@@ -37,6 +38,7 @@ class WaitTests(unittest.TestCase):
         self.printer.get_reactor.return_value.mutex.return_value = nullcontext()
         self.printer.get_reactor.return_value.monotonic.return_value = 2.
         self.printer.is_shutdown.return_value = False
+        self.printer.config_error = ValueError
         self.printer.lookup_object.return_value = self.heaters
         self.dispatch = gcode.GCodeDispatch(self.printer)
         bed = heater_bed.PrinterHeaterBed.__new__(heater_bed.PrinterHeaterBed)
@@ -99,8 +101,9 @@ class WaitTests(unittest.TestCase):
             self.inner.set_temp(0)
             self.outer.set_temp(0)
         self.wait_hook = cancel
-        self.command()
-        self.assertEqual(self.targets(), (0, 0, 50))
+        with self.assertRaisesRegex(gcode.CommandError, "target changed"):
+            self.command()
+        self.assertEqual(self.targets(), (0, 0, 0))
         self.assertNotIn(("wait", self.outer), self.order)
 
     def test_shutdown_before_start_and_during_wait(self):
@@ -109,6 +112,7 @@ class WaitTests(unittest.TestCase):
             self.command()
         self.assertEqual(self.order, [])
         self.printer.is_shutdown.return_value = False
+        self.printer.config_error = ValueError
         def shutdown(_):
             self.printer.is_shutdown.return_value = True
         self.wait_hook = shutdown
@@ -146,3 +150,63 @@ class WaitTests(unittest.TestCase):
         with self.assertRaisesRegex(gcode.CommandError, "rejected target"):
             self.command()
         self.assertEqual(self.targets(), (0, 0, 0))
+
+    def test_out_of_range_secondary_is_rejected_before_any_write(self):
+        self.outer.max_temp = 55.
+        with self.assertRaisesRegex(gcode.CommandError, "out of range"):
+            self.command()
+        self.assertEqual(self.targets(), (30, 40, 50))
+        self.assertEqual(self.order, [])
+
+    def test_missing_secondary_is_a_command_error_without_side_effects(self):
+        self.heaters.lookup_heater.side_effect = ValueError("missing")
+        with self.assertRaisesRegex(gcode.CommandError, "secondary"):
+            self.command()
+        self.assertEqual(self.targets(), (30, 40, 50))
+        self.assertEqual(self.order, [])
+        self.printer.invoke_shutdown.assert_not_called()
+
+
+class RealWaitTests(unittest.TestCase):
+    def test_out_of_band_clear_stops_next_gcode_from_rearming(self):
+        import threading
+        from klippy.extras import heaters as module
+
+        printer = Mock()
+        printer.get_start_args.return_value = {}
+        printer.is_shutdown.return_value = False
+        clock = printer.get_reactor.return_value
+        clock.monotonic.return_value = 10.
+        dispatch = gcode.GCodeDispatch(printer)
+        controller = module.PrinterHeaters.__new__(module.PrinterHeaters)
+        controller.printer = printer
+        controller.has_started = False
+        controller.heaters = {}
+        for name in ("heater_bed", "heater_bed_2", "extruder"):
+            heater = module.Heater.__new__(module.Heater)
+            heater.printer = printer
+            heater.lock = threading.Lock()
+            heater.min_temp, heater.max_temp = 0., 140.
+            heater.max_power, heater.smooth_time = 1., 1.
+            heater.smoothed_temp, heater.last_pwm_value, heater.target_temp = 25., 0., 0.
+            pid_config = Mock()
+            pid_config.getfloat.return_value = 50.
+            heater.control = module.ControlPID(heater, pid_config)
+            controller.heaters[name] = heater
+        printer.lookup_object.side_effect = {"gcode": dispatch, "heaters": controller,
+                                              "toolhead": Mock()}.__getitem__
+        bed = heater_bed.PrinterHeaterBed.__new__(heater_bed.PrinterHeaterBed)
+        bed.printer, bed.heater = printer, controller.heaters["heater_bed"]
+        dispatch.register_command("M190", bed.cmd_M190)
+        rearm = Mock()
+        dispatch.register_command("REARM", rearm)
+        dispatch._handle_ready()
+        def out_of_band(_):
+            controller.turn_off_all_heaters()
+            return 11.
+        clock.pause.side_effect = out_of_band
+        with self.assertRaisesRegex(gcode.CommandError, "target changed"):
+            dispatch.run_script_from_command("M190 S60\nREARM")
+        clock.pause.assert_called_once()
+        rearm.assert_not_called()
+        self.assertTrue(all(h.target_temp == 0. for h in controller.heaters.values()))
