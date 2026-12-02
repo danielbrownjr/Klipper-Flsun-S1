@@ -214,3 +214,13 @@ replace_text(sys.argv[1], lambda fp: fp.write('new'), sys.argv[1] + '.backup')
                 self.assertEqual(result.returncode, 19)
                 self.assertEqual(path.read_text(), expected)
                 self.assertEqual(path.with_suffix(".backup").read_text(), "old")
+
+    def test_ownership_failure_is_explicit_and_preserves_old_file(self):
+        instance = save_variables.SaveVariables(self.access)
+        metadata = self.variables.stat()
+        staged = SimpleNamespace(st_uid=metadata.st_uid + 1, st_gid=metadata.st_gid)
+        with patch.object(os, "fstat", return_value=staged), \
+                patch.object(os, "fchown", side_effect=PermissionError("injected")), \
+                self.assertRaisesRegex(CommandError, "preserve persistence file ownership"):
+            instance.cmd_SAVE_VARIABLE(self.command())
+        self.assertEqual(self.variables.read_text(), self.original)
