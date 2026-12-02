@@ -1,10 +1,5 @@
 # Frequently Asked Questions
 
-## How can I donate to the project?
-
-Thank you for your support. See the [Sponsors page](Sponsors.md) for
-information.
-
 ## How do I calculate the rotation_distance config parameter?
 
 See the [rotation distance document](Rotation_Distance.md).

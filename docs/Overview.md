@@ -1,6 +1,9 @@
 # Overview
 
-This is the inherited Klipper technical reference. For the FLSUN fork, start with the [Shockwave engineering notes](Shockwave.md), including current qualification boundaries. The general [features](Features.md) and [installation](Installation.md) documents describe upstream Klipper; they do not authorize deployment of this experimental fork.
+This reference covers upstream Klipper [features](Features.md),
+[installation](Installation.md) and configuration. For the experimental FLSUN
+fork, start with the [Shockwave engineering notes](Shockwave.md) and their
+qualification boundaries.
 
 ## Overview information
 

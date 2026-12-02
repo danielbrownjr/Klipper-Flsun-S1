@@ -6,7 +6,7 @@ Shockwave is an independent fork. It retains the work and history of its upstrea
 
 [Klipper](https://github.com/Klipper3d/klipper) combines a general-purpose host with microcontroller firmware. Kevin O'Connor is its original author; Eric Callahan contributed bed_mesh, spi_flash and other modules. Many other contributors maintain and extend the project.
 
-The upstream project has acknowledged support from BIGTREETECH and Obico. See the [upstream sponsor information](https://www.klipper3d.org/Sponsors.html) for historical and current details.
+The upstream project has acknowledged support from BIGTREETECH and Obico.
 
 ## FLSUN Open Source Edition
 

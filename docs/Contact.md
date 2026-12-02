@@ -1,6 +1,7 @@
 # Contact
 
-For Shockwave-specific issues, see the [fork reporting guidance](Shockwave.md#reporting-problems). The following information describes upstream Klipper community support.
+For Shockwave, see the [fork reporting guidance](Shockwave.md#reporting-problems).
+The channels below serve the upstream Klipper community.
 
 ## Discourse Forum
 

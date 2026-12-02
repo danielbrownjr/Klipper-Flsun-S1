@@ -1,13 +1,14 @@
 # Tool to customize conversion of markdown files during mkdocs site generation
 import re
 import logging
+from urllib.parse import urljoin
 
 # This script translates some github specific markdown formatting to
 # improve rendering with mkdocs.  The goal is for pages to render
 # similarly on both github and the web site.  It has three main tasks:
 # 1. Convert links outside of the docs directory (any reference
-#    starting with "../") to an absolute link to the raw file on
-#    github.
+#    starting with "../") to a repository file link on the branch
+#    used by the documentation.
 # 2. Convert a trailing backslash on a text line to a "<br>".
 # 3. Remove leading spaces from top-level lists so that those lists
 #    are rendered correctly.
@@ -15,17 +16,23 @@ import logging
 logger = logging.getLogger('mkdocs.mkdocs_hooks.transform')
 
 def transform(markdown: str, page, config, files):
+    # The inherited technical pages reference upstream sample files that
+    # are absent from the device fork.
+    repo_files_url = 'https://github.com/Klipper3d/klipper/blob/master/'
+    if page.file.src_path in config['extra'].get('fork_pages', ()):
+        repo_docs_url = urljoin(config['repo_url'].rstrip('/') + '/',
+                                config['edit_uri'])
+        repo_files_url = urljoin(repo_docs_url, '../')
     in_code_block = 0
     in_list = False
     lines = markdown.splitlines()
     for i in range(len(lines)):
         line_out = lines[i]
         in_code_block = (in_code_block +
-            len(re.findall("\s*[`]{3,}", line_out))) % 2
+            len(re.findall(r"\s*[`]{3,}", line_out))) % 2
         if not in_code_block:
-            line_out = line_out.replace('](../',
-                                        f"]({config['repo_url']}blob/master/")
-            line_out = re.sub("\\\s*$", "<br>", line_out)
+            line_out = line_out.replace('](../', f"]({repo_files_url}")
+            line_out = re.sub(r"\\\s*$", "<br>", line_out)
             # check that lists at level 0 are not indented
             # (no space before *|-|1.)
             if re.match(r"^[^-*0-9 ]", line_out):

@@ -67,7 +67,15 @@ while IFS="," read dirname langsite langdesc langsearch; do
   sed -i "s%^  language: en$%  language: ${langsite}%" "${new_mkdocs_file}"
 
   echo "replace toc"
-  sed -i "s%Klipper documentation$%${title}%" "${new_mkdocs_file}"
+  # Localized pages come from upstream translations. Keep their site title
+  # and original repository links, and omit the fork-only navigation.
+  sed -i \
+    -e '/^  - Home: index\.md$/d' \
+    -e '/^  - Shockwave\.md$/d' \
+    -e "s%^site_name: .*$%site_name: ${title}%" \
+    -e 's%^repo_url: .*$%repo_url: https://github.com/Klipper3d/klipper%' \
+    -e 's%^repo_name: .*$%repo_name: Klipper3d/klipper%' \
+    -e 's%^edit_uri: .*$%edit_uri: blob/master/docs/%' "${new_mkdocs_file}"
   sed -i "s%Installation and Configuration:$%${installation_and_configuration}:%" "${new_mkdocs_file}"
   sed -i "s%Configuration Reference:$%${configuration_reference}:%" "${new_mkdocs_file}"
   sed -i "s%Bed Level:$%${bed_level}:%" "${new_mkdocs_file}"

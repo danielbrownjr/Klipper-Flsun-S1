@@ -1,33 +1,23 @@
-# SHOCKWAVE
+# Shockwave
 
-**Klipper for the FLSUN S1 family**
-
-*Built to perform. Reworked to fail predictably.*
-
-> Everything is broken. Good. Now we know where to start.
-
-Shockwave is Daniel Brown's independent engineering fork of the FLSUN S1 Open Source Edition (OSE). The objective is a reliable, understandable printer, not another speed record. We investigate failure paths, make bounded repairs, and test the exact source before considering deployment.
+Shockwave is Daniel Brown's independent Klipper fork based on the FLSUN S1
+Open Source Edition. The work focuses on failure handling, bounded repairs and
+reproducible evidence for the FLSUN S1 Pro under qualification.
 
 ## Start here
 
-| Resource | Purpose |
-| --- | --- |
-| [Shockwave engineering notes](docs/Shockwave.md) | Project scope, safety boundaries and verification |
-| [Documentation index](docs/Overview.md) | Inherited Klipper technical reference |
-| [Host test guide](test/README.md) | Reproducible offline regression tests |
-| [FLSUN OSE wiki](https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html) | Upstream device-specific background |
-| [Issue tracker](https://github.com/danielbrownjr/Klipper-Flsun-S1/issues) | Fork-specific reports |
+- [Engineering notes](docs/Shockwave.md) for the work under qualification and its safety boundaries.
+- [Klipper technical reference](docs/Overview.md) for configuration, G-code and internals.
+- [Host test guide](test/README.md) for offline regression checks.
+- [FLSUN OSE wiki](https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html) for device-specific background.
+- [Reporting problems](docs/Shockwave.md#reporting-problems) for the evidence to include.
 
-## Current status
+## Qualification status
 
-**Experimental source; not device ready.** Host test results are not electrical qualification. Do not install or activate this candidate on a printer as a ready-to-use release. Cold deployment is not approved; heated operation remains on hold in the Shockwave qualification program.
-
-## Engineering principles
-
-- Safety precedes recovery. A failed print is preferable to an uncontrolled machine.
-- A command is not confirmation. Requested outputs and physical outcomes are different evidence.
-- Test failure paths as deliberately as normal paths.
-- Keep source and configuration together. Make rollback reproducible.
+**Experimental source. NOT DEVICE READY.** Cold deployment is NO-GO. Drybox
+heating and heated printing remain on hold. Host tests establish command
+behavior on the tested source. Electrical, thermal and physical acceptance
+remain open.
 
 ## FLSUN S1 primary blower cooldown
 
@@ -59,4 +49,6 @@ and deployment require separate acceptance.
 
 ## Provenance and license
 
-Shockwave builds on [Klipper](https://github.com/Klipper3d/klipper), the FLSUN adaptations, and [Guilouz's FLSUN S1 Open Source Edition](https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition). Their contributions remain part of the project's history. See [credits](docs/Sponsors.md) and the [GNU GPL license](COPYING). This independent fork is not an official FLSUN or upstream Klipper release.
+Shockwave builds on [Klipper](https://github.com/Klipper3d/klipper) and
+[Guilouz's FLSUN S1 Open Source Edition](https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition).
+See [project credits](docs/Sponsors.md) and the [GNU GPL license](COPYING).
