@@ -1,42 +1,30 @@
 """Replay pinned downstream interfaces against inert event and position fixtures."""
 
+from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from klippy import pins
-from klippy.extras import buttons, gcode_button
 
-# Mirror the legacy host's top-level import while retaining the test namespace.
-with patch.dict(sys.modules, {"pins": pins}):
+# Some Klipper modules use legacy top-level imports. Restore only that alias.
+had_pins = "pins" in sys.modules
+sys.modules.setdefault("pins", pins)
+try:
     from klippy.extras import probe
+finally:
+    if not had_pins:
+        del sys.modules["pins"]
 
 
 class MotorInputTests(unittest.TestCase):
-    def test_packet_batch_turns_two_edges_into_zero_duration_notice(self):
-        device = gcode_button.GCodeButton.__new__(gcode_button.GCodeButton)
-        device.name = "motor_a"
-        device.gcode = Mock()
-        device.printer = SimpleNamespace(in_shutdown_state=False, invoke_shutdown=Mock())
-        device.press_template = device.release_template = Mock()
-        deferred = []
-        host = buttons.MCU_buttons.__new__(buttons.MCU_buttons)
-        host.__dict__.update(oid=1, ack_count=0, last_button=0, invert=0,
-                             ack_cmd=Mock(), callbacks=[(1, 0, device.button_callback)],
-                             reactor=SimpleNamespace(register_async_callback=deferred.append))
-        host.handle_buttons_state({"ack_count": 0, "state": b"\x01\x00",
-                                  "#receive_time": 100.0})
-        for callback in deferred:
-            callback(102.0)
-        self.assertEqual(device.triggered_time, 0.0)
-        device.gcode.run_script_from_command.assert_called_once()
-        self.assertIn("calibrate", device.gcode.run_script_from_command.call_args.args[0])
-        device.printer.invoke_shutdown.assert_not_called()
-
-        device.button_callback(110.0, 1)
-        device.button_callback(110.5, 0)
-        device.printer.invoke_shutdown.assert_called_once()
+    def test_motor_packets_through_production_debounce_chain(self):
+        root = Path(__file__).resolve().parents[2]
+        fixture = Path(__file__).with_name("motor_reactor_fixture.py")
+        subprocess.run([sys.executable, str(fixture), str(root / "klippy")],
+                       timeout=10, check=True)
 
 
 class ProbeOffsetTests(unittest.TestCase):
