@@ -3,7 +3,7 @@
 # Copyright (C) 2016-2025  Kevin O'Connor <kevin@koconnor.net>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import os, logging, threading
+import os, logging, threading, math
 
 ######################################################################
 # Heater
@@ -67,9 +67,11 @@ class Heater:
         self.printer.register_event_handler("klippy:shutdown",
                                             self._handle_shutdown)
     def set_pwm(self, read_time, value):
-        if self.target_temp <= 0. or read_time > self.verify_mainthread_time:
+        invalid_target = not math.isfinite(self.target_temp)
+        if invalid_target or self.target_temp <= 0. or read_time > self.verify_mainthread_time:
             value = 0.
-        if ((read_time < self.next_pwm_time or not self.last_pwm_value)
+        if ((not invalid_target or not self.last_pwm_value)
+            and (read_time < self.next_pwm_time or not self.last_pwm_value)
             and abs(value - self.last_pwm_value) < 0.05):
             # No significant change in value - can suppress update
             return
@@ -103,7 +105,11 @@ class Heater:
         return self.max_power
     def get_smooth_time(self):
         return self.smooth_time
+    def check_finite_target(self, target):
+        if not math.isfinite(target):
+            raise self.printer.command_error("Requested heater target must be finite")
     def set_temp(self, degrees):
+        self.check_finite_target(degrees)
         if degrees and (degrees < self.min_temp or degrees > self.max_temp):
             raise self.printer.command_error(
                 "Requested temperature (%.1f) out of range (%.1f:%.1f)"
@@ -128,6 +134,7 @@ class Heater:
             self.target_temp = 0.
         return old_control
     def alter_target(self, target_temp):
+        self.check_finite_target(target_temp)
         if target_temp:
             target_temp = max(self.min_temp, min(self.max_temp, target_temp))
         self.target_temp = target_temp
@@ -152,6 +159,7 @@ class Heater:
     cmd_SET_HEATER_TEMPERATURE_help = "Sets a heater temperature"
     def cmd_SET_HEATER_TEMPERATURE(self, gcmd):
         temp = gcmd.get_float('TARGET', 0.)
+        self.check_finite_target(temp)
         # Start FLSUN Changes
         wait = gcmd.get_float('WAIT', 0)
         if ("extruder" in self.short_name):
