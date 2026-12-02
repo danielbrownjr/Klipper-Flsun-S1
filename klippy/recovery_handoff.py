@@ -1,28 +1,65 @@
-"""Research-only power-loss handoff. No Klipper registration or hardware I/O."""
+"""Research-only episode handoff. No runtime registration or hardware I/O."""
 
+import logging
+import math
 import threading
 
 
-MAX_SNAPSHOT_BYTES = 4096
+class CommitFence:
+    """Linearize permission immediately before an adapter's irreversible step.
+
+    A successful claim is irrevocable. The adapter must put all preparation
+    before claim(), and must never commit if claim() returns False.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._state = "ready"
+
+    def claim(self):
+        with self._lock:
+            if self._state != "ready":
+                return False
+            self._state = "claimed"
+            return True
+
+    def cancel(self):
+        with self._lock:
+            if self._state == "claimed":
+                return "too late"
+            self._state = "cancelled"
+            return "cancelled"
+
+    def status(self):
+        with self._lock:
+            return self._state
 
 
 class AsyncCheckpointWriter:
-    """One in-flight job. Caller supplies a storage-only writer."""
+    """Allow one worker. The injected storage adapter owns commit fencing."""
 
     def __init__(self, write_checkpoint):
         self._write = write_checkpoint
         self._lock = threading.Lock()
-        self._status = None
+        self._status = self._worker = self._fence = None
+        self._closed = False
 
     def status(self):
         with self._lock:
             return self._status
 
-    def submit(self, episode, snapshot):
-        if (type(episode) is not int or episode < 0 or type(snapshot) is not bytes
-                or not 0 < len(snapshot) <= MAX_SNAPSHOT_BYTES):
+    def cancel(self):
+        with self._lock:
+            return self._fence.cancel() if self._fence is not None else "idle"
+
+    def submit(self, episode, targets):
+        if (type(episode) is not int or episode < 0 or type(targets) is not tuple
+                or len(targets) != 3 or any(type(value) is not float
+                or not math.isfinite(value) for value in targets)):
             raise ValueError("invalid recovery snapshot")
         with self._lock:
+            if self._closed:
+                return "closed"
             previous = self._status
             if previous is not None:
                 if episode <= previous[0]:
@@ -30,38 +67,75 @@ class AsyncCheckpointWriter:
                 if previous[1] == "writing":
                     return "busy"
             self._status = (episode, "writing")
-        worker = threading.Thread(target=self._run, args=(episode, snapshot), daemon=True)
-        try:
-            worker.start()
-        except Exception:
-            with self._lock:
+            self._worker = None
+            self._fence = CommitFence()
+            try:
+                worker = threading.Thread(target=self._run,
+                                          args=(episode, targets, self._fence),
+                                          daemon=True)
+                worker.start()
+            except BaseException:
                 self._status = (episode, "start failed")
-            raise
+                self._fence = None
+                raise
+            self._worker = worker
         return "accepted"
 
-    def _run(self, episode, snapshot):
-        result = "stored"
+    def _run(self, episode, targets, fence):
+        result = "failed"
         try:
-            self._write(episode, snapshot)
-        except Exception:
-            result = "failed"
+            self._write(episode, targets, fence.claim)
+            result = {"claimed": "stored", "cancelled": "cancelled",
+                      "ready": "unfenced"}[fence.status()]
+        except BaseException:
+            logging.exception("Recovery worker failed")
+        finally:
+            with self._lock:
+                self._status = (episode, result)
+
+    def close(self, timeout):
+        """Fence unclaimed work and join for at most timeout, off the reactor."""
+        if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout < 0:
+            raise ValueError("invalid close timeout")
         with self._lock:
-            self._status = (episode, result)
+            self._closed = True
+            fence = self._fence
+            worker = self._worker
+        if fence is not None:
+            fence.cancel()
+        if worker is None:
+            return "closed"
+        worker.join(timeout)
+        return "busy" if worker.is_alive() else "closed"
 
 
 class PowerLossHandoff:
-    """Owned by one reactor. Episode IDs come from a future trusted event source."""
+    """Single-reactor owner with one latest snapshot awaiting explicit retry."""
 
     def __init__(self, writer):
         self._writer = writer
         self._last_episode = None
         self._cancelled = False
+        self._pending = None
 
     def cancel(self, off):
         self._cancelled = True
-        off()
+        self._pending = None
+        try:
+            off()
+        finally:
+            outcome = self._writer.cancel()
+        return outcome
 
-    def signal(self, episode, enabled, snapshot, off):
+    def retry(self):
+        if self._pending is None:
+            return "idle"
+        outcome = self._writer.submit(*self._pending)
+        if outcome != "busy":
+            self._pending = None
+        return outcome
+
+    def signal(self, episode, enabled, read_targets, off):
         if enabled is False:
             return "disabled"
         if enabled is not True or type(episode) is not int or episode < 0:
@@ -72,8 +146,12 @@ class PowerLossHandoff:
             return "cancelled" if self._cancelled else "stale"
         self._last_episode = episode
         try:
-            # Only a bounded in-memory snapshot is permitted in this callback.
-            data = snapshot()
+            # A trusted runtime adapter may only read three in-memory floats.
+            targets = read_targets()
         finally:
             off()
-        return self._writer.submit(episode, data)
+        if (type(targets) is not tuple or len(targets) != 3
+                or any(type(t) is not float or not math.isfinite(t) for t in targets)):
+            raise ValueError("invalid pre-off targets")
+        self._pending = (episode, targets)
+        return self.retry()
