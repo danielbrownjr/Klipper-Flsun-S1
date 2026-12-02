@@ -3,6 +3,8 @@
 import configparser
 import errno
 import os
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -75,6 +77,9 @@ class PersistenceTests(unittest.TestCase):
             instance.cmd_SAVE_CONFIG(self.command())
         self.assertEqual(self.config.read_text(), original)
         backup, = self.root.glob("printer-*.cfg")
+        self.assertEqual(backup.read_text(), original)
+        self.assertFalse(self.config.samefile(backup))
+        self.config.write_text("later edit")
         self.assertEqual(backup.read_text(), original)
         self.assertFalse(self.restarts)
 
@@ -169,3 +174,43 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(self.config.read_text(), original)
         self.assertEqual(backup.read_text(), "prior backup")
         self.assertFalse(self.restarts)
+
+    def test_nonregular_load_does_not_leak_descriptors(self):
+        self.variables.unlink()
+        self.variables.mkdir()
+        before = len(os.listdir("/proc/self/fd"))
+        for _ in range(5):
+            with self.assertRaises(CommandError):
+                save_variables.SaveVariables(self.access)
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+    def test_encoding_failure_is_command_error_and_preserves_old_file(self):
+        instance = save_variables.SaveVariables(self.access)
+        error = UnicodeEncodeError("ascii", "é", 0, 1, "injected")
+        with patch.object(configparser.ConfigParser, "write", side_effect=error):
+            with self.assertRaisesRegex(CommandError, "Unable to save variable"):
+                instance.cmd_SAVE_VARIABLE(self.command())
+        self.assertEqual(self.variables.read_text(), self.original)
+
+    def test_process_exit_on_either_side_of_replace(self):
+        script = """
+import os
+import sys
+from klippy.atomic_file import replace_text
+original = os.replace
+def stop(*args, **kwargs):
+    if sys.argv[2] == 'after':
+        original(*args, **kwargs)
+    os._exit(19)
+os.replace = stop
+replace_text(sys.argv[1], lambda fp: fp.write('new'), sys.argv[1] + '.backup')
+"""
+        for phase, expected in (("before", "old"), ("after", "new")):
+            with self.subTest(phase=phase):
+                path = self.root / phase
+                path.write_text("old")
+                result = subprocess.run([sys.executable, "-c", script, str(path), phase],
+                                        timeout=5, check=False)
+                self.assertEqual(result.returncode, 19)
+                self.assertEqual(path.read_text(), expected)
+                self.assertEqual(path.with_suffix(".backup").read_text(), "old")

@@ -4,7 +4,7 @@
 # Copyright (C) 2016-2020  Kevin O'Connor <kevin@koconnor.net>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import os, logging, ast, configparser, stat, threading
+import os, logging, ast, configparser, threading
 if __package__ == "extras":
     import atomic_file
 else:
@@ -28,13 +28,11 @@ class SaveVariables:
         varfile = configparser.ConfigParser(interpolation=None)
         try:
             try:
-                fd = os.open(self.filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                source = atomic_file.open_regular(self.filename)
             except FileNotFoundError:
                 pass
             else:
-                with os.fdopen(fd) as source:
-                    if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-                        raise OSError("Variable file must be a regular file")
+                with source:
                     varfile.read_file(source)
             if varfile.has_section('Variables'):
                 for name, val in varfile.items('Variables'):
@@ -76,8 +74,8 @@ class SaveVariables:
         except atomic_file.DurabilityUncertain as exc:
             self.allVariables = newvars
             raise gcmd.error(str(exc))
-        except OSError:
-            msg = "Unable to save variable"
+        except (OSError, ValueError) as exc:
+            msg = "Unable to save variable: %s" % exc
             logging.exception(msg)
             raise gcmd.error(msg)
         self.allVariables = newvars

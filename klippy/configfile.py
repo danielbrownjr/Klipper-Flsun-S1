@@ -399,8 +399,8 @@ class ConfigAutoSave:
             atomic_file.replace_text(cfgname, lambda stream: stream.write(data), backup_name)
         except atomic_file.DurabilityUncertain as exc:
             raise gcmd.error(str(exc))
-        except OSError:
-            msg = "Unable to write config file during SAVE_CONFIG"
+        except (OSError, ValueError) as exc:
+            msg = "Unable to write config file during SAVE_CONFIG: %s" % exc
             logging.exception(msg)
             raise gcmd.error(msg)
         # Request a restart
