@@ -366,7 +366,7 @@ class PrinterHeaters:
         did_ack = gcmd.ack(msg)
         if not did_ack:
             gcmd.respond_raw(msg)
-    def _wait_for_temperature(self, heater, continue_wait=None):
+    def _wait_for_temperature(self, heater, continue_wait=None, deadline=None):
         # Helper to wait on heater.check_busy() and report M105 temperatures
         if self.printer.get_start_args().get('debugoutput') is not None:
             return
@@ -379,7 +379,10 @@ class PrinterHeaters:
                and heater.check_busy(eventtime)):
             print_time = toolhead.get_last_move_time()
             gcode.respond_raw(self._get_temp(eventtime))
-            eventtime = reactor.pause(eventtime + 1.)
+            waketime = eventtime + 1.
+            if deadline is not None:
+                waketime = min(waketime, deadline)
+            eventtime = reactor.pause(waketime)
     def set_temperature(self, heater, temp, wait=False):
         toolhead = self.printer.lookup_object('toolhead')
         toolhead.register_lookahead_callback((lambda pt: None))
