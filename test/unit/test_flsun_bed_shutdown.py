@@ -17,6 +17,7 @@ class BedShutdownTests(unittest.TestCase):
         self.printer = Mock()
         self.printer.get_start_args.return_value = {}
         self.printer.get_reactor.return_value.mutex.return_value = nullcontext()
+        self.printer.is_shutdown.return_value = False
         self.printer.command_error = gcode.CommandError
         self.printer.config_error = ValueError
         self.dispatch = gcode.GCodeDispatch(self.printer)
