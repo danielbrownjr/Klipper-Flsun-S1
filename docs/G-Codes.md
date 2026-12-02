@@ -30,7 +30,7 @@ Klipper supports the following standard G-Code commands:
   - On FLSUN dual-zone beds, omit B or use B=-1 for both zones, B=0
     for inner, and B=1 for outer. Signed zero or omitted S turns off
     the selected zones without waiting. An unambiguous explicit zero
-    permits irrelevant single-letter words. Ambiguous S/B or exponent
+    permits irrelevant single-letter words. For explicit-zero requests, ambiguous S/B or exponent
     tokens are rejected. Omitted S does not relax input validation.
   - A positive S uses each selected heater's existing settling rule.
     A PID-controlled bed above its settle band waits for passive cooling.
