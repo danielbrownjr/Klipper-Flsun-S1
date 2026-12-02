@@ -2,6 +2,7 @@
 
 import configparser
 from contextlib import nullcontext
+from io import StringIO
 from pathlib import Path
 import time
 from types import SimpleNamespace
@@ -10,7 +11,7 @@ from unittest.mock import Mock, patch
 
 import reactor
 from klippy import gcode
-from klippy.extras import fan, gcode_macro, output_pin
+from klippy.extras import fan, gcode_macro, output_pin, virtual_sdcard
 
 
 class Fixture:
@@ -22,8 +23,9 @@ class Fixture:
         cfg = Mock()
         cfg.get_printer.return_value = printer
         macro_engine = gcode_macro.PrinterGCodeMacro(cfg)
-        printer.lookup_object.side_effect = {
-            'gcode': self.dispatch, 'gcode_macro': macro_engine}.__getitem__
+        self.printer = printer
+        self.objects = {'gcode': self.dispatch, 'gcode_macro': macro_engine}
+        printer.lookup_object.side_effect = self.objects.get
         printer.load_object.return_value = macro_engine
         with patch.object(fan, 'Fan') as fake:
             self.primary = fan.PrinterFan(cfg)
@@ -36,12 +38,40 @@ class Fixture:
         path = Path(__file__).resolve().parents[2] / (
             'config/FLSUN S1/Configurations/macros.cfg')
         self.sections.read(path)
-        cfg.get_name.return_value = 'gcode_macro M106'
-        cfg.get.side_effect = lambda key, default=None: self.sections.get(
-            'gcode_macro M106', key, fallback=default)
-        cfg.get_prefix_options.return_value = []
-        gcode_macro.GCodeMacro(cfg).handle_connect()
+        self.load_macro('M106')
         self.dispatch._handle_ready()
+
+    def load_macro(self, name):
+        cfg = Mock()
+        section = 'gcode_macro ' + name
+        cfg.get_printer.return_value = self.printer
+        cfg.get_name.return_value = section
+        cfg.get.side_effect = lambda key, default=None: self.sections.get(
+            section, key, fallback=default)
+        cfg.get_prefix_options.return_value = []
+        macro = gcode_macro.GCodeMacro(cfg)
+        if macro.rename_existing is not None:
+            macro.handle_connect()
+
+    def load_start_macros(self):
+        self.objects['configfile'] = Mock()
+        self.objects['configfile'].get_status.return_value = {'settings': {
+            'tmc5160 extruder': {'run_current': 1.},
+            'printer': {'max_velocity': 300., 'max_accel': 3000.,
+                        'square_corner_velocity': 5.,
+                        'minimum_cruise_ratio': .5},
+        }}
+        for cmd in ('_RELAY_ON', '_CLEAR_POWER_LOSS_PARAMS', 'SET_TMC_CURRENT',
+                    'SET_VELOCITY_LIMIT', 'CLEAR_PAUSE', '_SCREEN_LED_ON', 'M114'):
+            self.dispatch.register_command(cmd, Mock())
+        for name in ('_START_PRINT', '_START_PRINT_RESUME'):
+            self.load_macro(name)
+
+    def emit(self, event):
+        for registration in self.printer.register_event_handler.call_args_list:
+            registered_event, handler = registration.args
+            if registered_event == event:
+                handler()
 
     def run(self, cmd):
         self.dispatch.run_script(cmd)
@@ -88,15 +118,55 @@ class CooldownTests(unittest.TestCase):
         self.f.primary._expire_cooldown(owner)
         self.assertEqual(self.f.writes, [128/255., 0.])
 
-    def test_start_hooks_invalidate_without_an_extra_pwm_request(self):
-        for name in ('_START_PRINT', '_START_PRINT_RESUME'):
-            with self.subTest(name=name):
-                self.arm()
-                first = self.f.macro_body(name).strip().splitlines()[0]
-                self.assertEqual(first, '_FLSUN_CANCEL_FAN_COOLDOWN')
-                self.f.run(first)
-                self.assertIsNone(self.f.primary.cooldown)
-        self.assertEqual(self.f.writes, [128/255., 128/255.])
+    def test_normal_start_requests_primary_off_and_fences_old_expiry(self):
+        self.f.load_start_macros()
+        self.arm()
+        self.f.primary._cooldown_due(70.)
+        pending_expiry = self.loop.register_callback.call_args.args[0]
+
+        self.f.run('_START_PRINT')
+        self.assertIsNone(self.f.primary.cooldown)
+        self.assertEqual(self.f.writes, [128/255., 0.])
+
+        self.f.run('M106 S220')
+        self.loop.monotonic.return_value = 70.
+        pending_expiry(70.)
+        self.assertEqual(self.f.writes, [128/255., 0., 220/255.])
+        self.f.chamber.assert_not_called()
+
+    def test_recovery_start_invalidates_without_requesting_primary_off(self):
+        self.f.load_start_macros()
+        owner = self.arm()
+        self.f.run('_START_PRINT_RESUME')
+
+        self.assertIsNone(self.f.primary.cooldown)
+        self.loop.monotonic.return_value = 70.
+        self.f.primary._expire_cooldown(owner)
+        self.assertEqual(self.f.writes, [128/255.])
+        self.f.chamber.assert_not_called()
+
+    def test_power_loss_restart_at_zero_offset_preserves_restored_fan(self):
+        self.f.load_start_macros()
+        sd = virtual_sdcard.VirtualSD.__new__(virtual_sdcard.VirtualSD)
+        sd.gcode = self.f.dispatch
+        sd.sdcard_dirname = '/unused'
+        sd.get_file_list = Mock(return_value=[('job.gcode', 0)])
+        sd.print_stats = Mock()
+        sd.do_resume = Mock()
+        self.f.dispatch.register_command('POWER_LOSS_RESTART_PRINT',
+                                         sd.cmd_POWER_LOSS_RESTART_PRINT)
+
+        # RESUME_PRINT_AFTER_PLR restores the primary request before restart.
+        self.f.run('M106 S180')
+        with (StringIO() as job, patch.object(virtual_sdcard, 'io') as file_io,
+              patch.object(self.f.dispatch, 'run_script_from_command',
+                           wraps=sd.gcode.run_script_from_command) as run_script):
+            file_io.open.return_value = job
+            self.f.run('POWER_LOSS_RESTART_PRINT FILENAME=job.gcode FILEPOSITION=0')
+        run_script.assert_any_call('_START_PRINT_RESUME')
+        sd.do_resume.assert_called_once_with()
+        self.assertEqual(self.f.writes, [180/255.])
+        self.f.chamber.assert_not_called()
 
     def test_nested_end_and_cancel_rearm_same_policy(self):
         end, cancel = (self.f.macro_body(n) for n in
@@ -117,10 +187,29 @@ class CooldownTests(unittest.TestCase):
         self.assertEqual(self.f.writes, [128/255., 128/255., 0.])
 
     def test_shutdown_disarms_pending_callback(self):
-        old = self.arm()
-        self.f.primary._cancel_cooldown()  # Registered shutdown hook.
+        self.arm()
+        self.f.primary._cooldown_due(70.)
+        pending_expiry = self.loop.register_callback.call_args.args[0]
+        self.f.emit('klippy:shutdown')
+
+        self.assertIsNone(self.f.primary.cooldown)
+        self.assertFalse(self.f.dispatch.is_printer_ready)
+        self.loop.update_timer.assert_called_with(self.f.primary.cooldown_timer,
+                                                  self.loop.NEVER)
+        self.loop.monotonic.return_value = 70.
+        pending_expiry(70.)
+        self.assertEqual(self.f.writes, [128/255.])
+
+    def test_expiry_requires_ready_dispatcher_even_if_still_armed(self):
+        owner = self.arm()
+        self.f.primary._cooldown_due(70.)
+        pending_expiry = self.loop.register_callback.call_args.args[0]
+        # Isolate the readiness guard from the fan's separate shutdown hook.
         self.f.dispatch._handle_shutdown()
-        self.f.primary._expire_cooldown(old)
+        self.loop.monotonic.return_value = 70.
+        pending_expiry(70.)
+
+        self.assertIs(self.f.primary.cooldown, owner)
         self.assertEqual(self.f.writes, [128/255.])
 
     def test_async_stop_does_not_purge_existing_request_queue(self):
@@ -144,31 +233,50 @@ class ReactorCooldownTests(unittest.TestCase):
                 None, SimpleNamespace(get_monotonic=time.monotonic))):
             loop = reactor.SelectReactor()
         f = Fixture(loop)
-        trace = []
-        original = f.primary._expire_cooldown
-        def expiry(owner):
-            trace.append(('waiting', f.dispatch.get_mutex().test()))
-            original(owner)
-            trace.append(('done', f.primary.cooldown))
-        f.primary._expire_cooldown = expiry
+        waiting = loop.completion()
+        attempts = []
+        owners = []
+        timed_writes = []
+        f.output.set_speed_from_command.side_effect = (
+            lambda speed: timed_writes.append((speed, loop.monotonic())))
+        expire = f.primary._expire_cooldown
+
+        def observe_expiry(owner):
+            contended = f.dispatch.get_mutex().test()
+            attempts.append((owner, contended))
+            if contended:
+                waiting.complete(True)
+            expire(owner)
+
+        def arm_with_short_deadline():
+            f.dispatch.run_script_from_command('_FLSUN_FAN_COOLDOWN')
+            # Exercise the real timer with short deadlines only in this fixture.
+            owner = (f.primary.cooldown[0], loop.monotonic() + .06)
+            f.primary.cooldown = owner
+            loop.update_timer(f.primary.cooldown_timer, owner[1])
+            return owner
+
+        def hold_and_rearm(_):
+            with f.dispatch.get_mutex():
+                old = arm_with_short_deadline()
+                # Wait until the old expiry is actually contending for the mutex.
+                self.assertTrue(waiting.wait(loop.monotonic() + 1.))
+                f.dispatch.run_script_from_command('_FLSUN_FAN_COOLDOWN')
+                fresh = arm_with_short_deadline()
+                owners.extend((old, fresh))
+                loop.register_callback(lambda _: loop.end(), fresh[1] + .08)
+
+        f.primary._expire_cooldown = observe_expiry
         try:
-            f.run('_FLSUN_FAN_COOLDOWN')
-            now = loop.monotonic()
-            # Keep the production duration fixed. Shorten only the fixture's
-            # old deadline to force the contested order during a host test.
-            f.primary.cooldown = (object(), now + .07)
-            loop.update_timer(f.primary.cooldown_timer, now + .07)
-            def nested_cancel(_):
-                with f.dispatch.get_mutex():
-                    loop.pause(loop.monotonic() + .12)
-                    assert trace == [('waiting', True)], trace
-                    f.dispatch.run_script_from_command('_FLSUN_FAN_COOLDOWN')
-                    f.dispatch.run_script_from_command('_FLSUN_FAN_COOLDOWN')
-            loop.register_callback(nested_cancel, now + .02)
-            loop.register_callback(lambda _: loop.end(), now + .22)
+            loop.register_callback(hold_and_rearm)
+            loop.register_callback(lambda _: loop.end(), loop.monotonic() + 2.)
             loop.run()
-            self.assertEqual(trace, [('waiting', True), ('done', f.primary.cooldown)])
-            self.assertIsNotNone(f.primary.cooldown)
-            self.assertEqual(f.writes, [128/255.] * 3)
+            self.assertEqual([speed for speed, _ in timed_writes],
+                             [128/255.] * 3 + [0.],
+                             'latest cooldown must expire exactly once')
+            old, fresh = owners
+            self.assertGreaterEqual(timed_writes[-1][1], fresh[1])
+            self.assertEqual(attempts, [(old, True), (fresh, False)])
+            self.assertIsNone(f.primary.cooldown)
         finally:
             loop.finalize()
