@@ -17,6 +17,15 @@ class GCodeButton:
         # End FLSUN Changes
         self.pin = config.get('pin')
         self.last_state = 0
+        self.phase1_loss_event = None
+        if (config.get_name() == 'gcode_button power_loss'
+                and config.getsection('flsun_thermal_shutdown').getboolean(
+                    'phase1_inhibit', False, note_valid=False) is True):
+            if (self.pin != 'PD3' or config.get('analog_range', None) is not None
+                    or config.get('release_gcode', '').strip()):
+                raise config.error('FLSUN Phase 1 needs the dedicated PD3 loss button')
+            thermal = self.printer.load_object(config, 'flsun_thermal_shutdown')
+            self.phase1_loss_event = thermal.phase1_loss_event
         buttons = self.printer.load_object(config, "buttons")
         if config.get('analog_range', None) is None:
             buttons.register_debounce_button(self.pin, self.button_callback
@@ -41,6 +50,9 @@ class GCodeButton:
 
     def button_callback(self, eventtime, state):
         self.last_state = state
+        if self.phase1_loss_event is not None:
+            self.phase1_loss_event(eventtime, state)
+            return
         template = self.press_template
         if not state:
             # Start FLSUN Changes

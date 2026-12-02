@@ -17,10 +17,16 @@ MAX_MAINTHREAD_TIME = 5.0
 QUELL_STALE_TIME = 7.0
 
 class Heater:
+    phase1_inhibit = False
+
     def __init__(self, config, sensor):
         self.printer = config.get_printer()
         self.name = config.get_name()
         self.short_name = short_name = self.name.split()[-1]
+        # Phase 1 has no rearm path, including after a process restart.
+        self.phase1_inhibit = config.getsection(
+            'flsun_thermal_shutdown').getboolean(
+                'phase1_inhibit', False, note_valid=False) is True
         # Setup sensor
         self.sensor = sensor
         self.min_temp = config.getfloat('min_temp', minval=KELVIN_TO_CELSIUS)
@@ -67,6 +73,8 @@ class Heater:
         self.printer.register_event_handler("klippy:shutdown",
                                             self._handle_shutdown)
     def set_pwm(self, read_time, value):
+        if self.phase1_inhibit:
+            value = 0.
         invalid_target = not math.isfinite(self.target_temp)
         if invalid_target or self.target_temp <= 0. or read_time > self.verify_mainthread_time:
             value = 0.
@@ -108,8 +116,13 @@ class Heater:
     def check_finite_target(self, target):
         if not math.isfinite(target):
             raise self.printer.command_error("Requested heater target must be finite")
+    def _check_phase1_target(self, target):
+        if self.phase1_inhibit and target:
+            raise self.printer.command_error('FLSUN Phase 1 heat inhibit is active')
+
     def set_temp(self, degrees):
         self.check_finite_target(degrees)
+        self._check_phase1_target(degrees)
         if degrees and (degrees < self.min_temp or degrees > self.max_temp):
             raise self.printer.command_error(
                 "Requested temperature (%.1f) out of range (%.1f:%.1f)"
@@ -135,6 +148,7 @@ class Heater:
         return old_control
     def alter_target(self, target_temp):
         self.check_finite_target(target_temp)
+        self._check_phase1_target(target_temp)
         if target_temp:
             target_temp = max(self.min_temp, min(self.max_temp, target_temp))
         self.target_temp = target_temp

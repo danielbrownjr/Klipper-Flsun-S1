@@ -3522,6 +3522,30 @@ pin:
 #   send any signal at startup.
 ```
 
+### [flsun_thermal_shutdown]
+
+FLSUN dual-zone downstream thermal sequencing. The default configuration
+retains the existing cancel and power-loss scripts.
+
+```
+[flsun_thermal_shutdown]
+#phase1_inhibit: False
+#   Optional cold-only Phase 1 experimental mode. With True, managed
+#   heaters start inhibited and have no rearm path. The matched
+#   gcode_button power_loss uses PD3 and has no release_gcode. Its
+#   asserted event requests existing printer/MCU shutdown directly,
+#   independently of the recovery-enable flag.
+```
+
+This experimental mode cannot be used for heated operation. A restart,
+release edge or reconnect does not arm it. It does not expose a new remote
+endpoint. Any future authorized client must deliver a current-generation
+request through the reactor; ordinary CANCEL_PRINT remains serialized.
+Status describes the attempt and any exception surfaced by the shutdown
+call. It does not acknowledge MCU delivery or electrical off. Managed
+heater inhibition does not configure raw outputs or replace independent
+protection. No recovery persistence is attempted by the new loss route.
+
 ### [gcode_button]
 
 Execute gcode when a button is pressed or released (or when a pin
