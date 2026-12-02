@@ -174,6 +174,7 @@ class Heater:
     def cmd_SET_HEATER_TEMPERATURE(self, gcmd):
         temp = gcmd.get_float('TARGET', 0.)
         self.check_finite_target(temp)
+        self._check_phase1_target(temp)
         # Start FLSUN Changes
         wait = gcmd.get_float('WAIT', 0)
         if ("extruder" in self.short_name):

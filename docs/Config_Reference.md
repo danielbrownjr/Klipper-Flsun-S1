@@ -3546,6 +3546,20 @@ call. It does not acknowledge MCU delivery or electrical off. Managed
 heater inhibition does not configure raw outputs or replace independent
 protection. No recovery persistence is attempted by the new loss route.
 
+PD3 retains the existing MCU sampling, batched reporting and host
+debounce. The MCU accepts a level change after two consecutive samples.
+Multiple edges in one report can share a receive time. A press and
+release processed before the deferred debounce callback can collapse,
+even with a zero configured debounce delay. Also, when the MCU group
+buffer is full, it can accept a new level without retaining that
+transition. An assertion omitted this way may remain unreported while
+held, even after acknowledgement drains the buffer. These are source
+and inert-fixture findings, with no measured limit on loss-event delivery.
+
+Physical qualification remains open for the initial PD3 level and
+polarity, maintained assertion across sampling and reporting, delivery
+timing under load, and independently observed output-off behavior.
+
 ### [gcode_button]
 
 Execute gcode when a button is pressed or released (or when a pin

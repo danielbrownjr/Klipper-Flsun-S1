@@ -38,6 +38,45 @@ class FiniteTargetsTests(unittest.TestCase):
                                            heater.cmd_SET_HEATER_TEMPERATURE)
         self.dispatch._handle_ready()
 
+    def test_inhibited_extruder_rejects_positive_before_relay_or_lookahead(self):
+        self.heater.phase1_inhibit = True
+        with self.assertRaisesRegex(gcode.CommandError, 'inhibit'):
+            self.dispatch.run_script_from_command(
+                'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=200')
+        self.assertEqual(self.heater.target_temp, 0.)
+        self.relay.assert_not_called()
+        self.toolhead.register_lookahead_callback.assert_not_called()
+        self.sink.set_pwm.assert_not_called()
+
+    def test_inhibited_extruder_accepts_zero_and_signed_zero(self):
+        self.heater.phase1_inhibit = True
+        for value in ('0', '+0', '-0.0'):
+            with self.subTest(value=value):
+                self.dispatch.run_script_from_command(
+                    f'SET_HEATER_TEMPERATURE HEATER=extruder TARGET={value}')
+                self.assertEqual(self.heater.target_temp, 0.)
+        self.relay.assert_not_called()
+        self.assertEqual(self.toolhead.register_lookahead_callback.call_count, 3)
+        self.sink.set_pwm.assert_not_called()
+
+    def test_default_disabled_allows_positive_target_and_relay(self):
+        self.assertFalse(self.heater.phase1_inhibit)
+        self.dispatch.run_script_from_command(
+            'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=200')
+        self.relay.assert_called_once()
+        self.assertEqual(self.heater.target_temp, 200.)
+
+    def test_finite_validation_precedes_inhibit_and_side_effects(self):
+        self.heater.phase1_inhibit = True
+        for value in ('nan', 'inf', '-inf'):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(gcode.CommandError, 'finite'):
+                    self.dispatch.run_script_from_command(
+                        f'SET_HEATER_TEMPERATURE HEATER=extruder TARGET={value}')
+        self.assertEqual(self.heater.target_temp, 0.)
+        self.relay.assert_not_called()
+        self.toolhead.register_lookahead_callback.assert_not_called()
+
     def test_extended_input_rejects_before_relay_or_pwm_side_effects(self):
         for value in (float("nan"), float("inf"), float("-inf")):
             with self.subTest(value=value):
