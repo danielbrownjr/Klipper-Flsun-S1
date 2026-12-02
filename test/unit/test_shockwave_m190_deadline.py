@@ -109,6 +109,53 @@ class DeadlineTests(unittest.TestCase):
         self.assertEqual(self.f.targets(), (0., 0., 55.))
         self.clock.pause.assert_not_called()
 
+    def test_explicit_zero_with_stray_word_turns_off_selected_zones(self):
+        cases = (
+            ('S0 T0', (0., 0., 55.)),
+            ('S-0.00 B0 T0', (0., 60., 55.)),
+            ('S+.0 B+01.0 T0', (60., 0., 55.)),
+            ('S0 T0 ; S60 B1', (0., 0., 55.)),
+            ('S0T0B-1', (0., 0., 55.)),
+        )
+        for words, expected in cases:
+            with self.subTest(words=words):
+                self.f.inner.target_temp = self.f.outer.target_temp = 60.
+                self.f.run(words)
+                self.assertEqual(self.f.targets(), expected)
+        self.clock.pause.assert_not_called()
+
+    def test_off_relaxation_rejects_ambiguous_or_invalid_input(self):
+        cases = ('T0', 'S T0', 'SNAN T0', 'SINF T0', 'S0E4 T0',
+                 'S0 E-1 T0', 'S0.0.0 T0', 'S1 S0 T0', 'S0 S-0',
+                 'S0 B0 B1 T0', 'S0 B2 T0', 'S0 B T0', 'S0 BNAN T0',
+                 'S0 B0E1 T0', 'S0 SBAD T0', 'S0 T0 BB0', 'S0 M104',
+                 'S0 B1.' + '0' * 30 + '1 T0',
+                 'S60 T0', 'S-' + '0.' + '0' * 400 + '1 T0')
+        for words in cases:
+            with self.subTest(words=words):
+                self.f.inner.target_temp = self.f.outer.target_temp = 60.
+                with self.assertRaises(gcode.CommandError):
+                    self.f.run(words)
+                self.assertEqual(self.f.targets(), (60., 60., 55.))
+        self.clock.pause.assert_not_called()
+
+    def test_timeout_reports_elapsed_limit_and_only_selected_cached_zones(self):
+        self.f.outer.smoothed_temp = 27.
+        with self.assertRaisesRegex(
+                gcode.CommandError,
+                r'after 2.500 s \(limit 2.500 s\); outer temperature 27.00 C, target 60.00 C') as err:
+            self.f.run('S60 B1')
+        self.assertNotIn('inner', str(err.exception))
+        self.assertEqual(self.f.targets(), (0., 0., 0.))
+
+    def test_timeout_diagnostic_failure_cannot_skip_cleanup(self):
+        with patch.object(self.f.bed, '_m190_timeout_details',
+                          side_effect=OSError('injected diagnostic failure')):
+            with self.assertRaisesRegex(gcode.CommandError,
+                                        'limit 2.500 s.*zone readings unavailable'):
+                self.f.run('S60')
+        self.assertEqual(self.f.targets(), (0., 0., 0.))
+
     def test_malformed_or_out_of_range_requests_do_not_change_targets(self):
         for words in ('SNAN', 'SINF', 'S1E999', 'S', 'S-1', 'S141',
                       'S60 B', 'S60 BNAN', 'S60 B2', 'S60 T0'):
@@ -245,7 +292,9 @@ class VirtualSDDeadlineTests(unittest.TestCase):
             error_macro.assert_called_once()
             self.assertEqual(trace[0], 'cancel queued')
             self.assertEqual(set(trace[1:]), {'cancel entered', 'SD error macro'})
-            sd.print_stats.note_error.assert_called_once_with('M190 bed wait timed out')
+            sd.print_stats.note_error.assert_called_once()
+            self.assertRegex(sd.print_stats.note_error.call_args.args[0],
+                             r'M190 bed wait timed out after .*limit 0.200 s')
             self.assertEqual(sd.file_position, 0)
             self.assertEqual(fixture.targets(), (0., 0., 0.))
             self.assertIsNone(sd.work_timer)
