@@ -104,19 +104,53 @@ class FanTachometer:
 class PrinterFan:
     def __init__(self, config):
         self.fan = Fan(config)
-        # Register commands
-        gcode = config.get_printer().lookup_object('gcode')
-        gcode.register_command("M106", self.cmd_M106)
-        gcode.register_command("M107", self.cmd_M107)
+        printer = config.get_printer()
+        self.reactor = printer.get_reactor()
+        self.gcode = printer.lookup_object('gcode')
+        self.cooldown = None
+        self.cooldown_timer = self.reactor.register_timer(self._cooldown_due)
+        self.gcode.register_command("M106", self.cmd_M106)
+        self.gcode.register_command("M107", self.cmd_M107)
+        self.gcode.register_command("_FLSUN_FAN_COOLDOWN", self.cmd_cooldown)
+        self.gcode.register_command("_FLSUN_CANCEL_FAN_COOLDOWN",
+                                    self.cmd_cancel_cooldown)
+        printer.register_event_handler("klippy:shutdown", self._cancel_cooldown)
     def get_status(self, eventtime):
         return self.fan.get_status(eventtime)
+    def _cancel_cooldown(self):
+        if self.cooldown is not None:
+            self.cooldown = None
+            self.reactor.update_timer(self.cooldown_timer, self.reactor.NEVER)
+    def cmd_cancel_cooldown(self, gcmd):
+        self._cancel_cooldown()
+    def cmd_cooldown(self, gcmd):
+        self.fan.set_speed_from_command(128. / 255.)
+        self.cooldown = (object(), self.reactor.monotonic() + 60.)
+        self.reactor.update_timer(self.cooldown_timer, self.cooldown[1])
+    def _cooldown_due(self, eventtime):
+        owner = self.cooldown
+        if owner is None:
+            return self.reactor.NEVER
+        if eventtime < owner[1]:
+            return owner[1]
+        # Never wait for the G-code mutex inside this timer. A rearm must
+        # be able to update the timer while the old callback is queued.
+        self.reactor.register_callback(lambda _: self._expire_cooldown(owner))
+        return self.reactor.NEVER
+    def _expire_cooldown(self, owner):
+        with self.gcode.get_mutex():
+            if (owner is not self.cooldown or not self.gcode.is_printer_ready
+                    or self.reactor.monotonic() < owner[1]):
+                return
+            self.cooldown = None
+            self.fan.set_speed_from_command(0.)
     def cmd_M106(self, gcmd):
-        # Set fan speed
         value = gcmd.get_float('S', 255., minval=0.) / 255.
         self.fan.set_speed_from_command(value)
+        self._cancel_cooldown()
     def cmd_M107(self, gcmd):
-        # Turn fan off
         self.fan.set_speed_from_command(0.)
+        self._cancel_cooldown()
 
 def load_config(config):
     return PrinterFan(config)
