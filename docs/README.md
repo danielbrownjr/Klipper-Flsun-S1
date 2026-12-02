@@ -1,2 +1,3 @@
-Welcome to the Klipper documentation. The
-[overview document](Overview.md) is a good starting point.
+# Shockwave documentation
+
+Start with the [engineering notes](Shockwave.md) for fork-specific scope and qualification boundaries, then use the [Klipper reference index](Overview.md) for technical details.

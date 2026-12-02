@@ -1,29 +1,33 @@
-# Klipper for FLSUN S1
+# SHOCKWAVE
 
-[![Klipper](docs/img/klipper-logo-small.png)](https://www.klipper3d.org/)
+**Klipper for the FLSUN S1 family**
 
-Klipper is a 3d-Printer firmware. It combines the power of a general
-purpose computer with one or more micro-controllers. See the
-[features document](https://www.klipper3d.org/Features.html) for more
-information on why you should use Klipper.
+*Built to perform. Reworked to fail predictably.*
 
-To begin using Klipper start by
-[installing](https://www.klipper3d.org/Installation.html) it.
+> Everything is broken. Good. Now we know where to start.
 
-Klipper is Free Software. See the [license](COPYING) or read the
-[documentation](https://www.klipper3d.org/Overview.html). We depend on
-the generous support from our
-[sponsors](https://www.klipper3d.org/Sponsors.html).
+Shockwave is Daniel Brown's independent engineering fork of the FLSUN S1 Open Source Edition (OSE). The objective is a reliable, understandable printer, not another speed record. We investigate failure paths, make bounded repairs, and test the exact source before considering deployment.
 
-<br />
+## Start here
 
-## About
+| Resource | Purpose |
+| --- | --- |
+| [Shockwave engineering notes](docs/Shockwave.md) | Project scope, safety boundaries and verification |
+| [Documentation index](docs/Overview.md) | Inherited Klipper technical reference |
+| [Host test guide](test/README.md) | Reproducible offline regression tests |
+| [FLSUN OSE wiki](https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html) | Upstream device-specific background |
+| [Issue tracker](https://github.com/danielbrownjr/Klipper-Flsun-S1/issues) | Fork-specific reports |
 
-This version of Klipper is compatible with FLSUN S1.
+## Current status
 
-Wiki is available here:
+**Experimental source; not device ready.** Host test results are not electrical qualification. Do not install or activate this candidate on a printer as a ready-to-use release. Cold deployment is not approved; heated operation remains on hold in the Shockwave qualification program.
 
-<a href="https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html" target="_blank"><img width="350" src="https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition/blob/main/docs/assets/images/open-source-edition.png?raw=true"></a>
+## Engineering principles
+
+- Safety precedes recovery. A failed print is preferable to an uncontrolled machine.
+- A command is not confirmation. Requested outputs and physical outcomes are different evidence.
+- Test failure paths as deliberately as normal paths.
+- Keep source and configuration together. Make rollback reproducible.
 
 ## FLSUN S1 primary blower cooldown
 
@@ -52,3 +56,7 @@ the matched pair.
 
 Host unit results cover command ordering and ownership. Device qualification
 and deployment require separate acceptance.
+
+## Provenance and license
+
+Shockwave builds on [Klipper](https://github.com/Klipper3d/klipper), the FLSUN adaptations, and [Guilouz's FLSUN S1 Open Source Edition](https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition). Their contributions remain part of the project's history. See [credits](docs/Sponsors.md) and the [GNU GPL license](COPYING). This independent fork is not an official FLSUN or upstream Klipper release.

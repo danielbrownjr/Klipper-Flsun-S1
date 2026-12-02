@@ -1,41 +1,22 @@
-# Sponsors
+# Project credits
 
-Klipper is Free Software. We depend on the generous support from
-sponsors. Please consider sponsoring Klipper or supporting our
-sponsors.
+Shockwave is an independent fork. It retains the work and history of its upstream contributors.
 
-## BIGTREETECH
+## Klipper
 
-[<img src="./img/sponsors/BTT_BTT.png" width="200" style="margin:25px"/>](https://bigtree-tech.com/collections/all-products)
+[Klipper](https://github.com/Klipper3d/klipper) combines a general-purpose host with microcontroller firmware. Kevin O'Connor is its original author; Eric Callahan contributed bed_mesh, spi_flash and other modules. Many other contributors maintain and extend the project.
 
-BIGTREETECH is the official mainboard sponsor of Klipper. BIGTREETECH
-is committed to developing innovative and competitive products to
-serve the 3D printing community better. Follow them on
-[Facebook](https://www.facebook.com/BIGTREETECH) or
-[Twitter](https://twitter.com/BigTreeTech).
+The upstream project has acknowledged support from BIGTREETECH and Obico. See the [upstream sponsor information](https://www.klipper3d.org/Sponsors.html) for historical and current details.
 
-## Sponsors
+## FLSUN Open Source Edition
 
-[<img src="./img/sponsors/obico-light-horizontal.png" width="200" style="margin:25px" />](https://obico.io/klipper.html?source=klipper_sponsor)
+[Guilouz's FLSUN S1 Open Source Edition](https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition) provides the device-specific lineage on which Shockwave builds.
 
-## Klipper Developers
+## Shockwave
 
-### Kevin O'Connor
+Daniel Brown maintains this independent engineering fork. Original copyright notices, history and [GPL licensing](../COPYING) are retained.
 
-Kevin is the original author and current maintainer of Klipper. Donate
-at: [https://ko-fi.com/koconnor](https://ko-fi.com/koconnor) or
-[https://www.patreon.com/koconnor](https://www.patreon.com/koconnor)
-
-### Eric Callahan
-
-Eric is the author of bed_mesh, spi_flash, and several other Klipper
-modules.  Eric has a donations page at:
-[https://ko-fi.com/arksine](https://ko-fi.com/arksine)
-
-## Related Klipper Projects
-
-Klipper is frequently used with other Free Software. Consider using or
-supporting these projects.
+## Related projects
 
 * [Moonraker](https://github.com/Arksine/moonraker)
 * [Mainsail](https://github.com/mainsail-crew/mainsail)
