@@ -1,6 +1,8 @@
-# Shockwave
+# SWUF: Close-to-source Klipper for FLSUN S1/S1 Pro
 
-Shockwave is Daniel Brown's independent Klipper fork based on the FLSUN S1
+## Move Fast. (Don't) Break Things.
+
+SWUF (Shockwave Unfucked) is Daniel Brown's independent Klipper fork based on the FLSUN S1
 Open Source Edition. The work focuses on failure handling, bounded repairs and
 reproducible evidence for the FLSUN S1 Pro under qualification.
 
@@ -49,6 +51,6 @@ and deployment require separate acceptance.
 
 ## Provenance and license
 
-Shockwave builds on [Klipper](https://github.com/Klipper3d/klipper) and
+SWUF builds on [Klipper](https://github.com/Klipper3d/klipper) and
 [Guilouz's FLSUN S1 Open Source Edition](https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition).
 See [project credits](docs/Sponsors.md) and the [GNU GPL license](COPYING).
