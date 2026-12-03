@@ -1,5 +1,5 @@
 # Close-to-source Klipper for FLSUN S1/S1 Pro
-##Move Fast. (Don't) Break Things.
+## Move Fast. (Don't) Break Things.
 
 [![Klipper](docs/img/klipper-logo-small.png)](https://www.klipper3d.org/)
 
