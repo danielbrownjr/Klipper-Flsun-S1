@@ -1025,6 +1025,29 @@ max_temp:
 #   These parameters must be provided.
 ```
 
+### [heaters]
+
+Optional limits for command-scoped waits, in seconds. Both settings accept
+finite values greater than zero up to 3600. The limits depend on the host
+reactor and sensor callbacks, and ordinary cancel remains serialized with
+the waiting command.
+
+```ini
+[heaters]
+#heater_wait_timeout: 900
+#   Deadline for nonzero M109 and SET_HEATER_TEMPERATURE WAIT=1.
+#sensor_wait_timeout: 900
+#   Deadline for TEMPERATURE_WAIT. The sensor must supply a finite sample
+#   with a known origin no more than seven seconds old. Kernel thermal
+#   and hwmon paths can provide this evidence. Polled userspace
+#   temperature_host files cannot establish when the measurement was made.
+```
+
+M190 retains its separate `[heater_bed] m190_wait_timeout` setting.
+A combined sensor requires a matching known origin from each constituent.
+This freshness check does not alter the normal sensor reporting or control
+loop.
+
 ### [heater_bed]
 
 The heater_bed section describes a heated bed. It uses the same heater
@@ -1577,6 +1600,12 @@ G-Code macros (one may define any number of sections with a
 #   This will add a short description used at the HELP command or while
 #   using the auto completion feature. Default "G-Code macro"
 ```
+
+`temperature_wait_cleanup` optionally lists comma-separated heater short
+names. If a bounded temperature wait fails, this macro clears only a
+listed target written in its own execution that it still owns. This
+option does not affect independent sensor-observation commands or their
+ordinary error handling.
 
 ### [delayed_gcode]
 

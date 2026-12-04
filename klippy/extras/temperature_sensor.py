@@ -4,9 +4,13 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 
+from . import temperature_wait
+
 KELVIN_TO_CELSIUS = -273.15
 
 class PrinterSensorGeneric:
+    wait_sample = None
+
     def __init__(self, config):
         self.printer = config.get_printer()
         self.name = config.get_name().split()[-1]
@@ -24,9 +28,14 @@ class PrinterSensorGeneric:
         self.measured_max = 0.
     def temperature_callback(self, read_time, temp):
         self.last_temp = temp
+        self.wait_sample = temperature_wait.make_sample(
+            self.sensor, read_time, temp)
         if temp:
             self.measured_min = min(self.measured_min, temp)
             self.measured_max = max(self.measured_max, temp)
+    def get_wait_sample(self):
+        return temperature_wait.current_sample(self.sensor, self.wait_sample)
+
     def get_temp(self, eventtime):
         return self.last_temp, 0.
     def stats(self, eventtime):

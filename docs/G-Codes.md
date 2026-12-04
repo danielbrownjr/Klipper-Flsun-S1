@@ -23,8 +23,10 @@ Klipper supports the following standard G-Code commands:
 - Get extruder temperature: `M105`
 - Set extruder temperature: `M104 [T<index>] [S<temperature>]`
 - Set extruder temperature and wait: `M109 [T<index>] S<temperature>`
-  - Note: M109 always waits for temperature to settle at requested
-    value
+  - A nonzero target waits for the selected heater's normal settling rule
+    and a fresh sample. A zero target is set without waiting.
+  - The wait uses `[heaters] heater_wait_timeout`. Expiry aborts the
+    command and clears its target only while the command still owns it.
 - Set bed temperature: `M140 [S<temperature>]`
 - Set bed temperature and wait: `M190 [S<temperature>] [B<-1|0|1>]`
   - On FLSUN dual-zone beds, omit B or use B=-1 for both zones, B=0
@@ -820,11 +822,17 @@ the config file.
 `TEMPERATURE_WAIT SENSOR=<config_name> [MINIMUM=<target>]
 [MAXIMUM=<target>]`: Wait until the given temperature sensor is at or
 above the supplied MINIMUM and/or at or below the supplied MAXIMUM.
+Use the registered config name, with quotes if it contains spaces.
+At least one bound is required. The sample must be fresh and the wait
+uses `[heaters] sensor_wait_timeout`. This command only observes temperature,
+including when the named sensor is a heater.
 
 #### SET_HEATER_TEMPERATURE
 `SET_HEATER_TEMPERATURE HEATER=<heater_name>
-[TARGET=<target_temperature>]`: Sets the target temperature for a
-heater. If a target temperature is not supplied, the target is 0.
+[TARGET=<target_temperature>] [WAIT=<value>]`: Sets the heater target,
+which defaults to 0. A nonzero target with numeric `WAIT=1` uses the
+selected heater's normal settling rule and `[heaters] heater_wait_timeout`.
+Expiry clears the command's target only while it still owns that heater.
 
 ### [idle_timeout]
 

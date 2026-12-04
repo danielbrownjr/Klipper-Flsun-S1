@@ -5,6 +5,8 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 
+import math
+
 REPORT_TIME = 0.300
 
 
@@ -26,6 +28,7 @@ class PrinterSensorCombined:
         self.apply_mode = config.getchoice('combination_method', algos)
         # set default values
         self.last_temp = self.min_temp = self.max_temp = 0.0
+        self.wait_sample = None
         # add object
         self.printer.add_object("temperature_combined " + self.name, self)
         # time-controlled sensor update
@@ -77,10 +80,15 @@ class PrinterSensorCombined:
 
     def update_temp(self, eventtime):
         values = []
+        source_times = []
+        self.wait_sample = None
         for sensor in self.sensors:
             sensor_status = sensor.get_status(eventtime)
             sensor_temperature = sensor_status['temperature']
             values.append(sensor_temperature)
+            source_time = self._wait_origin(sensor, sensor_temperature)
+            if source_time is not None:
+                source_times.append(source_time)
 
         # check if values are out of max_deviation range
         if (max(values) - min(values)) > self.max_deviation:
@@ -92,6 +100,30 @@ class PrinterSensorCombined:
         temp = self.apply_mode(values)
         if temp:
             self.last_temp = temp
+        # Keep the legacy control value. Certify it only when it represents
+        # this calculation and every constituent has a matching origin.
+        if (math.isfinite(temp) and temp == self.last_temp
+                and len(source_times) == len(values) and source_times):
+            self.wait_sample = min(source_times), self.last_temp
+
+    def _wait_origin(self, sensor, temperature):
+        # Wait provenance is optional metadata. An unavailable origin must
+        # not interrupt the existing aggregate control update.
+        try:
+            sample = sensor.get_wait_sample()
+            if sample is not None and round(sample[1], 2) == temperature:
+                if math.isfinite(sample[0]):
+                    return sample[0]
+        except Exception:
+            return None
+        return None
+
+    def get_wait_source_time(self):
+        sample = self.wait_sample
+        return None if sample is None else sample[0]
+
+    def get_wait_sample(self):
+        return self.wait_sample
 
     def get_temp(self, eventtime):
         return self.last_temp, 0.

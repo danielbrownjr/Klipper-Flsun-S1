@@ -4,7 +4,7 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
-from . import manual_probe
+from . import manual_probe, temperature_wait
 
 KELVIN_TO_CELSIUS = -273.15
 
@@ -82,6 +82,8 @@ class Polynomial2d:
         return cls(a0, a1, a2)
 
 class TemperatureProbe:
+    wait_sample = None
+
     def __init__(self, config):
         self.name = config.get_name()
         self.printer = config.get_printer()
@@ -171,6 +173,8 @@ class TemperatureProbe:
         measured_min = min(measured_min, smoothed_temp)
         measured_max = max(measured_max, smoothed_temp)
         self.last_measurement = (smoothed_temp, measured_min, measured_max)
+        self.wait_sample = temperature_wait.make_sample(
+            self.sensor, read_time, smoothed_temp)
         if self.in_calibration and smoothed_temp >= self.next_auto_temp:
             self.printer.get_reactor().register_async_callback(
                 self._check_kick_next
@@ -181,6 +185,9 @@ class TemperatureProbe:
         if self.in_calibration and smoothed_temp >= self.next_auto_temp:
             self.next_auto_temp = 99999999.
             self.gcode.run_script("TEMPERATURE_PROBE_NEXT")
+
+    def get_wait_sample(self):
+        return temperature_wait.current_sample(self.sensor, self.wait_sample)
 
     def get_temp(self, eventtime=None):
         return self.last_measurement[0], self.target_temp

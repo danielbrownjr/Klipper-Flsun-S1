@@ -7,11 +7,14 @@
 # Adjusts Z position in real-time using a thermal probe to e.g. compensate
 # for thermal expansion of the printer frame.
 
+from . import temperature_wait
 import threading
 
 KELVIN_TO_CELSIUS = -273.15
 
 class ZThermalAdjuster:
+    wait_sample = None
+
     def __init__(self, config):
         self.printer = config.get_printer()
         self.gcode = self.printer.lookup_object('gcode')
@@ -143,6 +146,12 @@ class ZThermalAdjuster:
             self.smoothed_temp += temp_diff * adj_time
             self.measured_min = min(self.measured_min, self.smoothed_temp)
             self.measured_max = max(self.measured_max, self.smoothed_temp)
+            self.wait_sample = temperature_wait.make_sample(
+                self.sensor, read_time, self.smoothed_temp)
+
+    def get_wait_sample(self):
+        with self.lock:
+            return temperature_wait.current_sample(self.sensor, self.wait_sample)
 
     def get_temp(self, eventtime):
         return self.smoothed_temp, 0.

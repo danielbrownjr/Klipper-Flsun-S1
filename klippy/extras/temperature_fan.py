@@ -5,12 +5,16 @@
 # This file may be distributed under the terms of the GNU GPLv3 license.
 from . import fan
 
+from . import temperature_wait
+
 KELVIN_TO_CELSIUS = -273.15
 MAX_FAN_TIME = 5.0
 AMBIENT_TEMP = 25.
 PID_PARAM_BASE = 255.
 
 class TemperatureFan:
+    wait_sample = None
+
     def __init__(self, config):
         self.name = config.get_name().split()[1]
         self.printer = config.get_printer()
@@ -63,7 +67,12 @@ class TemperatureFan:
         self.fan.set_speed(value, speed_time)
     def temperature_callback(self, read_time, temp):
         self.last_temp = temp
+        self.wait_sample = temperature_wait.make_sample(
+            self.sensor, read_time, temp)
         self.control.temperature_callback(read_time, temp)
+    def get_wait_sample(self):
+        return temperature_wait.current_sample(self.sensor, self.wait_sample)
+
     def get_temp(self, eventtime):
         return self.last_temp, self.target_temp
     def get_min_speed(self):
