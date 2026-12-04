@@ -144,6 +144,13 @@ class Heater:
         with self.lock:
             return self._set_target_locked(degrees)
 
+    def set_wait_target(self, degrees, wait, expected):
+        with self.lock:
+            self._check_wait_owner(wait, expected)
+            self.check_target(degrees)
+            wait.check()
+            return self._set_target_locked(degrees)
+
     def clear_wait_target(self, generation):
         with self.lock:
             if self.target_generation == generation:
@@ -232,7 +239,12 @@ class Heater:
         before_set = None
         if "extruder" in self.short_name and temp > 0.5:
             gcode = self.printer.lookup_object('gcode')
-            before_set = lambda: gcode.run_script_from_command("_RELAY_ON")
+
+            def before_set(guard=None):
+                if guard is None:
+                    gcode.run_script_from_command("_RELAY_ON")
+                else:
+                    gcode.run_relay_script("_RELAY_ON", guard)
         if wait:
             pheaters.set_wait_temperature(gcmd, self, temp, before_set)
             return
@@ -452,18 +464,16 @@ class PrinterHeaters:
             if deadline is not None:
                 waketime = min(waketime, deadline)
             eventtime = reactor.pause(waketime)
-    def _set_temperature_target(self, heater, temp):
-        generation = heater.set_temp(temp)
+    def _record_wait_target(self, heater, generation):
         if self._wait_cleanup_scopes:
             for names, owned in self._wait_cleanup_scopes.get(getcurrent(), ()):
                 if heater.short_name in names:
                     owned[heater] = generation
-        return generation
 
     def set_temperature(self, heater, temp, wait=False):
         toolhead = self.printer.lookup_object('toolhead')
         toolhead.register_lookahead_callback((lambda pt: None))
-        self._set_temperature_target(heater, temp)
+        self._record_wait_target(heater, heater.set_temp(temp))
         if wait and temp:
             self._wait_for_temperature(heater)
 
@@ -509,21 +519,31 @@ class PrinterHeaters:
         wait = temperature_wait.TemperatureWait(
             self.printer, gcmd, "%s target %.2f C" % (heater.short_name, temp),
             self.heater_wait_timeout)
-        wait.check()
-        clock = self.printer.lookup_object('mcu').estimated_print_time
-        if before_set is not None:
-            before_set()
-        wait.check()
-        toolhead = self.printer.lookup_object('toolhead')
-        toolhead.register_lookahead_callback(lambda pt: None)
-        wait.check()
-        generation = self._set_temperature_target(heater, temp)
+        expected = heater.target_generation
+        generation = None
+
+        def allow_relay():
+            return (not heater.phase1_inhibit and heater.target_generation == expected
+                    and wait.allows_effect())
+
         try:
+            wait.check()
+            clock = self.printer.lookup_object('mcu').estimated_print_time
+            if before_set is not None:
+                before_set(allow_relay)
+            wait.check()
+            toolhead = self.printer.lookup_object('toolhead')
+            toolhead.register_lookahead_callback(lambda pt: None)
+            generation = heater.set_wait_target(temp, wait, expected)
+            expected = generation
+            self._record_wait_target(heater, generation)
             wait.run(lambda now: heater.wait_ready(wait, generation, now, clock),
                      lambda now: gcmd.respond_raw(self._get_temp(now)),
                      lambda sample: heater.confirm_wait(wait, generation, sample, clock))
         except Exception:
-            self._clear_wait_targets({heater: generation})
+            wait.failed = True
+            if generation is not None:
+                self._clear_wait_targets({heater: generation})
             raise
 
     cmd_TEMPERATURE_WAIT_help = "Wait for a temperature on a sensor"

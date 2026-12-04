@@ -4,6 +4,7 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import os, re, logging, collections, shlex
+from greenlet import getcurrent
 
 class CommandError(Exception):
     pass
@@ -12,6 +13,7 @@ Coord = collections.namedtuple('Coord', ('x', 'y', 'z', 'e'))
 
 class GCodeCommand:
     error = CommandError
+    relay_admission = None
     def __init__(self, gcode, command, commandline, params, need_ack):
         self._command = command
         self._commandline = commandline
@@ -99,6 +101,7 @@ class GCodeDispatch:
         self.is_printer_ready = False
         self.mutex = printer.get_reactor().mutex()
         self.output_callbacks = []
+        self._relay_admission = {}
         self.base_gcode_handlers = self.gcode_handlers = {}
         self.ready_gcode_handlers = {}
         self.mux_commands = {}
@@ -206,6 +209,8 @@ class GCodeDispatch:
             params = { parts[i]: parts[i+1].strip()
                        for i in range(1, len(parts), 2) }
             gcmd = GCodeCommand(self, cmd, origline, params, need_ack)
+            if cmd == 'SET_PIN' and self._relay_admission:
+                gcmd.relay_admission = self._relay_admission.get(getcurrent())
             # Invoke handler for command
             handler = self.gcode_handlers.get(cmd, self.cmd_default)
             try:
@@ -225,6 +230,18 @@ class GCodeDispatch:
             gcmd.ack()
     def run_script_from_command(self, script):
         self._process_commands(script.split('\n'), need_ack=False)
+    def run_relay_script(self, script, allow_admission):
+        # Bind a deferred relay effect to its originating command greenlet.
+        task = getcurrent()
+        previous = self._relay_admission.get(task)
+        self._relay_admission[task] = allow_admission
+        try:
+            self.run_script_from_command(script)
+        finally:
+            if previous is None:
+                del self._relay_admission[task]
+            else:
+                self._relay_admission[task] = previous
     def run_script(self, script):
         with self.mutex:
             self._process_commands(script.split('\n'), need_ack=False)

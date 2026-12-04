@@ -261,7 +261,7 @@ class TemperatureProbe:
                 self._finalize_drift_cal(False)
                 raise
 
-    def _finalize_drift_cal(self, success, msg=None):
+    def _finalize_drift_cal(self, success, msg=None, *, clear_heaters=True):
         self.next_auto_temp = 99999999.
         self.target_temp = 0
         self.expected_count = 0
@@ -275,9 +275,9 @@ class TemperatureProbe:
         self.gcode.register_command("ABORT", None)
         self.gcode.register_command("TEMPERATURE_PROBE_NEXT", None)
         self.gcode.register_command("TEMPERATURE_PROBE_COMPLETE", None)
-        # Turn off heaters
-        self._set_extruder_temp(0)
-        self._set_bed_temp(0)
+        if clear_heaters:
+            self._set_extruder_temp(0)
+            self._set_bed_temp(0)
         try:
             self.cal_helper.finish_calibration(success)
         except self.gcode.error as e:
@@ -299,15 +299,15 @@ class TemperatureProbe:
             return
         toolhead = self.printer.lookup_object("toolhead")
         extr_name = toolhead.get_extruder().get_name()
-        self.gcode.run_script_from_command(
-            "SET_HEATER_TEMPERATURE HEATER=%s TARGET=%f"
-            % (extr_name, temp)
-        )
+        script = "SET_HEATER_TEMPERATURE HEATER=%s TARGET=%f" % (extr_name, temp)
         if wait:
-            self.gcode.run_script_from_command(
-                "TEMPERATURE_WAIT SENSOR=%s MINIMUM=%f"
-                % (extr_name, temp)
-            )
+            script += "\nTEMPERATURE_WAIT SENSOR=%s MINIMUM=%f" % (extr_name, temp)
+            heaters = self.printer.lookup_object("heaters")
+            heaters.run_with_wait_cleanup(
+                (extr_name,), self.gcode.run_script_from_command, script)
+        else:
+            self.gcode.run_script_from_command(script)
+
     def _set_bed_temp(self, temp):
         if self.cal_bed_temp is None:
             # Bed temperature not configured
@@ -412,8 +412,17 @@ class TemperatureProbe:
         # If configured move to heating position and turn on extruder
         try:
             self._move_to_start()
-        except self.printer.command_error:
-            self._finalize_drift_cal(False, "Error during initial move")
+        except self.printer.command_error as exc:
+            if not getattr(exc, 'temperature_wait_failed', False):
+                self._finalize_drift_cal(False, "Error during initial move")
+                raise
+            # The wait scope already attempted compare-and-clear. Finish
+            # calibration even if shutdown has made G-code unavailable.
+            try:
+                self._finalize_drift_cal(False, "Error during initial move",
+                                         clear_heaters=False)
+            except Exception:
+                logging.exception("Unable to finish probe calibration after wait failure")
             raise
         # Capture start position and begin initial probe
         toolhead = self.printer.lookup_object("toolhead")

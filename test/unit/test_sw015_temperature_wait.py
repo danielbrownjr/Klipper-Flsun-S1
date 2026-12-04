@@ -473,7 +473,9 @@ class FreshnessAdaptersTests(unittest.TestCase):
         combined.apply_mode, combined.max_deviation = min, 10.
         combined.last_temp = 0.
         combined.update_temp(12.)
-        self.assertEqual(combined.get_wait_sample(), (4., 21.))
+        origin, value = combined.get_wait_sample()
+        self.assertEqual((origin.oldest, value), (4., 21.))
+        self.assertGreater(origin.newest, origin.oldest)
         self.assertIsNone(temperature_wait.fresh_value(
             temperature_wait.make_sample(combined, 12., 21.), 12.))
         f.sensor.sensor = SimpleNamespace(get_wait_source_time=lambda: None)
@@ -601,4 +603,4 @@ class MatchedWorkflowTests(unittest.TestCase):
         self.assertFalse(probe.in_calibration)
         probe.cal_helper.finish_calibration.assert_called_once_with(False)
         self.assertNotIn('MARK', f.trace)
-        self.assertEqual((f.nozzle.heater.target_temp, f.inner.target_temp), (0., 0.))
+        self.assertEqual((f.nozzle.heater.target_temp, f.inner.target_temp), (0., 60.))

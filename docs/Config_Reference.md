@@ -1044,9 +1044,16 @@ the waiting command.
 ```
 
 M190 retains its separate `[heater_bed] m190_wait_timeout` setting.
-A combined sensor requires a matching known origin from each constituent.
-This freshness check does not alter the normal sensor reporting or control
-loop.
+A combined sensor requires a matching, currently valid origin from every
+constituent, including nested combinations. An aggregate cannot hide a
+future measurement or renew the age of a stale input. Cached BMP388 and
+BME680 reports without a new valid temperature conversion cannot satisfy
+a wait. The ordinary sensor reporting and control callbacks remain active.
+
+A positive relay request deferred by the bounded generic heater setter
+must still pass the originating command's admission check when lookahead
+queues the request. Requests already accepted by the queue retain their
+existing execution semantics.
 
 ### [heater_bed]
 

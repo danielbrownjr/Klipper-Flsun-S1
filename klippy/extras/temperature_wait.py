@@ -1,5 +1,6 @@
 # Command-scoped temperature wait deadlines and sample freshness.
 # This file may be distributed under the terms of the GNU GPLv3 license.
+from dataclasses import dataclass
 import logging
 import math
 
@@ -15,15 +16,56 @@ def read_timeout(config, option):
     return timeout
 
 
+@dataclass(frozen=True, eq=False)
+class MeasurementWindow:
+    """Origins of the exact observations used for one aggregate value."""
+    oldest: float
+    newest: float
+    inputs: tuple
+
+    def is_current(self):
+        try:
+            return all(read() == sample for read, sample in self.inputs)
+        except Exception:
+            return False
+
+
+def measurement_window(samples):
+    oldest, newest, inputs = [], [], {}
+    for read, sample in samples:
+        origin = sample[0]
+        first, last = origin_times(origin)
+        if not math.isfinite(first) or not math.isfinite(last) or first > last:
+            return None
+        oldest.append(first)
+        newest.append(last)
+        sources = origin.inputs if isinstance(origin, MeasurementWindow) else ((read, sample),)
+        for source, pair in sources:
+            if source in inputs and inputs[source] != pair:
+                return None
+            inputs[source] = pair
+    if inputs:
+        return MeasurementWindow(min(oldest), max(newest), tuple(inputs.items()))
+    return None
+
+
+def origin_times(origin):
+    if isinstance(origin, MeasurementWindow):
+        return origin.oldest, origin.newest
+    return origin, origin
+
+
 def make_sample(sensor, read_time, value):
     # The callback clock is synchronized print time. A derived source may
     # supply an older origin but cannot turn an unknown origin into a sample.
     source_time = getattr(sensor, 'get_wait_source_time', None)
     if source_time is not None:
         read_time = source_time()
-    if read_time is None or not math.isfinite(read_time) or not math.isfinite(value):
-        return None
-    return read_time, value
+    if read_time is not None and math.isfinite(value):
+        first, last = origin_times(read_time)
+        if math.isfinite(first) and math.isfinite(last):
+            return read_time, value
+    return None
 
 
 def current_sample(sensor, sample):
@@ -36,9 +78,13 @@ def current_sample(sensor, sample):
 
 
 def fresh_value(sample, print_time):
-    if (sample is not None and math.isfinite(sample[1])
-            and 0. <= print_time - sample[0] <= MAX_SAMPLE_AGE):
-        return sample[1]
+    if sample is None or not math.isfinite(sample[1]):
+        return None
+    origin, value = sample
+    first, last = origin_times(origin)
+    if (last <= print_time and 0. <= print_time - first <= MAX_SAMPLE_AGE
+            and (not isinstance(origin, MeasurementWindow) or origin.is_current())):
+        return value
     return None
 
 
@@ -52,6 +98,7 @@ class TemperatureWait:
         self.deadline = self.started + timeout
         self.timeout = timeout
         self.last_temperature = None
+        self.failed = False
 
     def error(self, reason):
         elapsed = self.reactor.monotonic() - self.started
@@ -62,6 +109,10 @@ class TemperatureWait:
         error = self.gcmd.error(message)
         error.temperature_wait_failed = True
         return error
+
+    def allows_effect(self):
+        return (not self.failed and not self.printer.is_shutdown()
+                and self.reactor.monotonic() < self.deadline)
 
     def check(self):
         if self.printer.is_shutdown():
