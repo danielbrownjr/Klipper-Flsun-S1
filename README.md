@@ -1,4 +1,18 @@
-# Klipper for FLSUN S1
+# Shockwave Unified Firmware (SWUF)
+
+**Move fast. (Don't) break things.**
+
+SWUF is an independent, community-developed Klipper fork focused on reliability, maintainability and safety-related firmware improvements for the FLSUN S1/S1 Pro Open Source Edition. It builds on the work of the Klipper project, FLSUN and the Open Source Edition contributors, including Guilouz. It is not an official FLSUN release or an endorsement by FLSUN.
+
+## Development status
+
+The first supervised cold startup on an S1 Pro was successful on December 5, 2026, using [commit `211be039600c`](https://github.com/danielbrownjr/swuf/commit/211be039600c0cb7209012456d953ffc177f65b8) and its matched printer configuration. Klipper reported Ready, Moonraker connected, KlipperScreen was operational, and the existing mesh and calibration data were retained. No heating, motion or print qualification was performed during that window.
+
+The [`shockwave/stable`](https://github.com/danielbrownjr/swuf/tree/shockwave/stable) branch contains the accepted source baseline. The branch name does not imply production or thermal qualification. Heated printing and drybox heating remain on hold for the tested machine; this is development firmware, not an installation recommendation for other printers.
+
+Current development focuses on bounded temperature waits, sensor freshness, heater shutdown and command ownership, primary blower lifecycle, bounded logging, and reliable state persistence and recovery. Pending persistence work is not represented as complete. Source-only qualification and a supervised cold startup are distinct from hardware and printing acceptance.
+
+## Upstream Klipper
 
 [![Klipper](docs/img/klipper-logo-small.png)](https://www.klipper3d.org/)
 
