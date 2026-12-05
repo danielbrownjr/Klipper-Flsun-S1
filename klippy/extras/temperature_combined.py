@@ -5,6 +5,9 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 
+import math
+from . import temperature_wait
+
 REPORT_TIME = 0.300
 
 
@@ -26,6 +29,7 @@ class PrinterSensorCombined:
         self.apply_mode = config.getchoice('combination_method', algos)
         # set default values
         self.last_temp = self.min_temp = self.max_temp = 0.0
+        self.wait_sample = None
         # add object
         self.printer.add_object("temperature_combined " + self.name, self)
         # time-controlled sensor update
@@ -77,10 +81,15 @@ class PrinterSensorCombined:
 
     def update_temp(self, eventtime):
         values = []
+        measurements = []
+        self.wait_sample = None
         for sensor in self.sensors:
             sensor_status = sensor.get_status(eventtime)
             sensor_temperature = sensor_status['temperature']
             values.append(sensor_temperature)
+            measurement = self._wait_measurement(sensor, sensor_temperature)
+            if measurement is not None:
+                measurements.append(measurement)
 
         # check if values are out of max_deviation range
         if (max(values) - min(values)) > self.max_deviation:
@@ -92,6 +101,40 @@ class PrinterSensorCombined:
         temp = self.apply_mode(values)
         if temp:
             self.last_temp = temp
+        # Preserve legacy control independently from wait provenance.
+        if (math.isfinite(temp) and temp == self.last_temp
+                and len(measurements) == len(values)):
+            try:
+                origin = temperature_wait.measurement_window(measurements)
+            except (TypeError, ValueError):
+                return
+            if origin is not None:
+                self.wait_sample = origin, self.last_temp
+
+    def _wait_measurement(self, sensor, temperature):
+        try:
+            read = getattr(sensor, 'get_wait_sample', None)
+            if read is None:
+                # Built-in extruder and bed objects are status wrappers.
+                read = sensor.heater.get_wait_sample
+            sample = read()
+            if sample is not None and (sample[1] == temperature
+                                       or round(sample[1], 2) == temperature):
+                return read, sample
+        except Exception:
+            # Optional evidence must not interrupt the legacy control path.
+            pass
+        return None
+
+    def get_wait_source_time(self):
+        sample = self.get_wait_sample()
+        return None if sample is None else sample[0]
+
+    def get_wait_sample(self):
+        sample = self.wait_sample
+        if sample is not None and sample[0].is_current():
+            return sample
+        return None
 
     def get_temp(self, eventtime):
         return self.last_temp, 0.

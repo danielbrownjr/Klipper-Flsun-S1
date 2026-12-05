@@ -5,6 +5,7 @@
 # This file may be distributed under the terms of the GNU GPLv3 license.
 
 import logging
+import re
 
 HOST_REPORT_TIME = 1.0
 RPI_PROC_TEMP_FILE = "/sys/class/thermal/thermal_zone0/temp"
@@ -15,6 +16,11 @@ class Temperature_HOST:
         self.reactor = self.printer.get_reactor()
         self.name = config.get_name().split()[-1]
         self.path = config.get("sensor_path", RPI_PROC_TEMP_FILE)
+        # Reading a userspace mirror does not date its physical measurement.
+        self.wait_source_time = None
+        self.wait_kernel_sensor = re.fullmatch(
+            r"/sys/class/(?:thermal/thermal_zone[0-9]+/temp|hwmon/hwmon[0-9]+/temp[0-9]+_input)",
+            self.path) is not None
 
         self.temp = self.min_temp = self.max_temp = 0.0
 
@@ -45,7 +51,11 @@ class Temperature_HOST:
     def get_report_time_delta(self):
         return HOST_REPORT_TIME
 
+    def get_wait_source_time(self):
+        return self.wait_source_time
+
     def _sample_pi_temperature(self, eventtime):
+        self.wait_source_time = None
         try:
             self.file_handle.seek(0)
             self.temp = float(self.file_handle.read())/1000.0
@@ -71,7 +81,10 @@ class Temperature_HOST:
 
         mcu = self.printer.lookup_object('mcu')
         measured_time = self.reactor.monotonic()
-        self._callback(mcu.estimated_print_time(measured_time), self.temp)
+        read_time = mcu.estimated_print_time(measured_time)
+        if self.wait_kernel_sensor:
+            self.wait_source_time = read_time
+        self._callback(read_time, self.temp)
         return measured_time + HOST_REPORT_TIME
 
     def get_status(self, eventtime):

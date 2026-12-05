@@ -131,6 +131,9 @@ class GCodeMacro:
         self.gcode = printer.lookup_object('gcode')
         self.rename_existing = config.get("rename_existing", None)
         self.cmd_desc = config.get("description", "G-Code macro")
+        cleanup = config.get("temperature_wait_cleanup", "")
+        self.temperature_wait_cleanup = frozenset(
+            name.strip() for name in cleanup.split(",") if name.strip())
         if self.rename_existing is not None:
             if (self.gcode.is_traditional_gcode(self.alias)
                 != self.gcode.is_traditional_gcode(self.rename_existing)):
@@ -192,7 +195,13 @@ class GCodeMacro:
         kwparams['rawparams'] = gcmd.get_raw_command_parameters()
         self.in_script = True
         try:
-            self.template.run_gcode_from_command(kwparams)
+            if self.temperature_wait_cleanup:
+                heaters = self.printer.lookup_object('heaters')
+                heaters.run_with_wait_cleanup(self.temperature_wait_cleanup,
+                                              self.template.run_gcode_from_command,
+                                              kwparams)
+            else:
+                self.template.run_gcode_from_command(kwparams)
         finally:
             self.in_script = False
 

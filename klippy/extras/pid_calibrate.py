@@ -82,11 +82,11 @@ class ControlAutoTune:
         if self.heating and temp >= target_temp:
             self.heating = False
             self.check_peaks()
-            self.heater.alter_target(self.calibrate_temp - TUNE_PID_DELTA)
+            self.heater.alter_target_locked(self.calibrate_temp - TUNE_PID_DELTA)
         elif not self.heating and temp <= target_temp:
             self.heating = True
             self.check_peaks()
-            self.heater.alter_target(self.calibrate_temp)
+            self.heater.alter_target_locked(self.calibrate_temp)
         # Check if this temperature is a peak and record it if so
         if self.heating:
             self.set_pwm(read_time, self.heater_max_power)

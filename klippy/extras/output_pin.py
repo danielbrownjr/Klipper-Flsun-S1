@@ -57,9 +57,11 @@ class GCodeRequestQueue:
         self.rqueue.append((print_time, value))
         self.motion_queuing.note_mcu_movequeue_activity(
             print_time, is_step_gen=False)
-    def queue_gcode_request(self, value):
-        self.toolhead.register_lookahead_callback(
-            (lambda pt: self._queue_request(pt, value)))
+    def queue_gcode_request(self, value, allow_admission=None):
+        def queue(print_time):
+            if allow_admission is None or allow_admission():
+                self._queue_request(print_time, value)
+        self.toolhead.register_lookahead_callback(queue)
     def send_async_request(self, value, print_time=None):
         min_sched_time = self.mcu.min_schedule_time()
         if print_time is None:
@@ -253,7 +255,11 @@ class PrinterOutputPin:
         value /= self.scale
         if not self.is_pwm and value not in [0., 1.]:
             raise gcmd.error("Invalid pin value")
-        # Queue requested value
+        # Only positive requests to the FLSUN shared relay take this guard.
+        if (gcmd.relay_admission is not None and value > 0.
+                and gcmd.get('PIN', None) == '_relay'):
+            self.gcrq.queue_gcode_request(value, gcmd.relay_admission)
+            return
         self.gcrq.queue_gcode_request(value)
 
 def load_config_prefix(config):

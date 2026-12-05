@@ -4,6 +4,7 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
+import math
 from . import bus
 
 REPORT_TIME = .8
@@ -39,6 +40,8 @@ BMP388_REG_VAL_TEMP_OS_NO = 0b000000
 BMP388_REG_VAL_ODR_50_HZ = 0x02
 BMP388_REG_VAL_DRDY_EN = 0b100000
 BMP388_REG_VAL_NORMAL_MODE = 0x30
+BMP388_STATUS_PRESS_READY = 0x20
+BMP388_STATUS_TEMP_READY = 0x40
 
 BME680_REGS = {
     'RESET': 0xE0, 'CTRL_HUM': 0x72, 'CTRL_GAS_1': 0x71, 'CTRL_GAS_0': 0x70,
@@ -127,6 +130,8 @@ def get_signed_short_msb(bits):
     return get_twos_complement(val, 16)
 
 class BME280:
+    wait_source_time = None
+
     def __init__(self, config):
         self.printer = config.get_printer()
         self.name = config.get_name().split()[-1]
@@ -169,6 +174,17 @@ class BME280:
 
     def setup_callback(self, cb):
         self._callback = cb
+
+    def get_wait_source_time(self):
+        return self.wait_source_time
+
+    def _report_temperature(self, valid):
+        measured_time = self.reactor.monotonic()
+        read_time = self.mcu.estimated_print_time(measured_time)
+        self.wait_source_time = read_time if valid else None
+        # Keep the original value and callback clock for telemetry/control.
+        self._callback(read_time, self.temp)
+        return measured_time + REPORT_TIME
 
     def get_report_time_delta(self):
         return REPORT_TIME
@@ -306,6 +322,7 @@ class BME280:
             self.chip_registers = BMP180_REGS
         elif self.chip_type == 'BMP388':
             self.chip_registers = BMP388_REGS
+            self.bmp388_temp_valid = False
             self.write_register(
                 "PWR_CTRL",
                 [
@@ -418,6 +435,7 @@ class BME280:
             else:
                 return self.reactor.NEVER
         except Exception:
+            self.wait_source_time = None
             logging.exception("BME280: Error reading data")
             self.temp = self.pressure = self.humidity = .0
             return self.reactor.NEVER
@@ -433,33 +451,54 @@ class BME280:
             self.printer.invoke_shutdown(
                 "BME280 temperature %0.1f outside range of %0.1f:%.01f"
                 % (self.temp, self.min_temp, self.max_temp))
-        measured_time = self.reactor.monotonic()
-        self._callback(self.mcu.estimated_print_time(measured_time), self.temp)
-        return measured_time + REPORT_TIME
+        return self._report_temperature(temp_raw != 0x80000)
 
     def _sample_bmp388(self, eventtime):
-        status = self.read_register("STATUS", 1)
-        if status[0] & 0b100000:
-            self.temp = self._sample_bmp388_temp()
-            if self.temp < self.min_temp or self.temp > self.max_temp:
+        self.wait_source_time = None
+        temperature_data = pressure_data = None
+        try:
+            status = self._read_bmp388_registers("STATUS", 1)[0]
+            temp_ready = status & BMP388_STATUS_TEMP_READY
+            press_ready = status & BMP388_STATUS_PRESS_READY
+            if temp_ready and press_ready:
+                # One transaction keeps both channels in the same shadowed frame.
+                data = self._read_bmp388_registers("PRESS_XLSB", 6)
+                pressure_data, temperature_data = data[:3], data[3:]
+            elif temp_ready:
+                temperature_data = self._read_bmp388_registers("TEMP_XLSB", 3)
+            elif press_ready and self.bmp388_temp_valid:
+                pressure_data = self._read_bmp388_registers("PRESS_XLSB", 3)
+        except Exception:
+            self.bmp388_temp_valid = False
+            raise
+
+        if temperature_data is not None:
+            self.temp = self._compensate_bmp388_temp(
+                int.from_bytes(temperature_data, 'little'))
+            self.bmp388_temp_valid = (math.isfinite(self.temp)
+                                      and self.min_temp <= self.temp <= self.max_temp)
+            if not self.bmp388_temp_valid:
                 self.printer.invoke_shutdown(
                     "BME280 temperature %0.1f outside range of %0.1f:%.01f"
                     % (self.temp, self.min_temp, self.max_temp)
                 )
 
-        if status[0] & 0b010000:
-            self.pressure = self._sample_bmp388_press() / 100.0
+        if pressure_data is not None and self.bmp388_temp_valid:
+            # Pressure-only reads may use the last valid compensation, but
+            # never create a new temperature observation for waits.
+            self.pressure = self._compensate_bmp388_press(
+                int.from_bytes(pressure_data, 'little')) / 100.0
+        return self._report_temperature(
+            temperature_data is not None and self.bmp388_temp_valid)
 
-        measured_time = self.reactor.monotonic()
-        self._callback(self.mcu.estimated_print_time(measured_time), self.temp)
-        return measured_time + REPORT_TIME
+    def _read_bmp388_registers(self, register, length):
+        data = self.read_register(register, length)
+        if len(data) != length:
+            raise OSError("BMP388 %s: expected %d bytes, got %d"
+                          % (register, length, len(data)))
+        return data
 
-    def _sample_bmp388_temp(self):
-        xlsb = self.read_register("TEMP_XLSB", 1)
-        lsb = self.read_register("TEMP_LSB", 1)
-        msb = self.read_register("TEMP_MSB", 1)
-        adc_T = (msb[0] << 16) + (lsb[0] << 8) + (xlsb[0])
-
+    def _compensate_bmp388_temp(self, adc_T):
         partial_data1 = adc_T - self.dig["T1"]
         partial_data2 = self.dig["T2"] * partial_data1
 
@@ -474,12 +513,7 @@ class BME280:
 
         return self.t_fine
 
-    def _sample_bmp388_press(self):
-        xlsb = self.read_register("PRESS_XLSB", 1)
-        lsb = self.read_register("PRESS_LSB", 1)
-        msb = self.read_register("PRESS_MSB", 1)
-        adc_P = (msb[0] << 16) + (lsb[0] << 8) + (xlsb[0])
-
+    def _compensate_bmp388_press(self, adc_P):
         partial_data1 = self.dig["P6"] * self.t_fine
         partial_data2 = self.dig["P7"] * (self.t_fine * self.t_fine)
         partial_data3 = self.dig["P8"]
@@ -546,6 +580,7 @@ class BME280:
             if run_gas:
                 gas_data = self.read_register('GAS_R_MSB', 2)
         except Exception:
+            self.wait_source_time = None
             logging.exception("BME680: Error reading data")
             self.temp = self.pressure = self.humidity = self.gas = .0
             return self.reactor.NEVER
@@ -577,9 +612,7 @@ class BME280:
             self.printer.invoke_shutdown(
                 "BME680 temperature %0.1f outside range of %0.1f:%.01f"
                 % (self.temp, self.min_temp, self.max_temp))
-        measured_time = self.reactor.monotonic()
-        self._callback(self.mcu.estimated_print_time(measured_time), self.temp)
-        return measured_time + REPORT_TIME
+        return self._report_temperature(temp_raw != 0x80000)
 
     def _sample_bmp180(self, eventtime):
         meas = self.chip_registers['CRV_TEMP']
@@ -590,6 +623,7 @@ class BME280:
             data = self.read_register('REG_MSB', 2)
             temp_raw = (data[0] << 8) | data[1]
         except Exception:
+            self.wait_source_time = None
             logging.exception("BMP180: Error reading temperature")
             self.temp = self.pressure = .0
             return self.reactor.NEVER
@@ -603,6 +637,7 @@ class BME280:
             pressure_raw = \
                 ((data[0] << 16)|(data[1] << 8)|data[2]) >> (8 - self.os_pres)
         except Exception:
+            self.wait_source_time = None
             logging.exception("BMP180: Error reading pressure")
             self.temp = self.pressure = .0
             return self.reactor.NEVER
@@ -613,9 +648,7 @@ class BME280:
             self.printer.invoke_shutdown(
                 "BMP180 temperature %0.1f outside range of %0.1f:%.01f"
                 % (self.temp, self.min_temp, self.max_temp))
-        measured_time = self.reactor.monotonic()
-        self._callback(self.mcu.estimated_print_time(measured_time), self.temp)
-        return measured_time + REPORT_TIME
+        return self._report_temperature(True)
 
 
     def _compensate_temp(self, raw_temp):

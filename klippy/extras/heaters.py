@@ -4,6 +4,8 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import os, logging, threading, math
+from greenlet import getcurrent
+from . import temperature_wait
 
 ######################################################################
 # Heater
@@ -18,6 +20,8 @@ QUELL_STALE_TIME = 7.0
 
 class Heater:
     phase1_inhibit = False
+    target_generation = 0
+    wait_sample = None
 
     def __init__(self, config, sensor):
         self.printer = config.get_printer()
@@ -101,6 +105,8 @@ class Heater:
             adj_time = min(time_diff * self.inv_smooth_time, 1.)
             self.smoothed_temp += temp_diff * adj_time
             self.can_extrude = (self.smoothed_temp >= self.min_extrude_temp)
+            self.wait_sample = temperature_wait.make_sample(
+                self.sensor, read_time, self.smoothed_temp)
         #logging.debug("temp: %.3f %f = %f", read_time, temp)
     def _handle_shutdown(self):
         self.verify_mainthread_time = -999.
@@ -120,15 +126,63 @@ class Heater:
         if self.phase1_inhibit and target:
             raise self.printer.command_error('FLSUN Phase 1 heat inhibit is active')
 
-    def set_temp(self, degrees):
+    def check_target(self, degrees):
         self.check_finite_target(degrees)
         self._check_phase1_target(degrees)
         if degrees and (degrees < self.min_temp or degrees > self.max_temp):
             raise self.printer.command_error(
                 "Requested temperature (%.1f) out of range (%.1f:%.1f)"
                 % (degrees, self.min_temp, self.max_temp))
+
+    def _set_target_locked(self, degrees):
+        self.target_temp = degrees
+        self.target_generation += 1
+        return self.target_generation
+
+    def set_temp(self, degrees):
+        self.check_target(degrees)
         with self.lock:
-            self.target_temp = degrees
+            return self._set_target_locked(degrees)
+
+    def set_wait_target(self, degrees, wait, expected):
+        with self.lock:
+            self._check_wait_owner(wait, expected)
+            self.check_target(degrees)
+            wait.check()
+            return self._set_target_locked(degrees)
+
+    def clear_wait_target(self, generation):
+        with self.lock:
+            if self.target_generation == generation:
+                self._set_target_locked(0.)
+
+    def get_wait_sample(self):
+        with self.lock:
+            return temperature_wait.current_sample(self.sensor, self.wait_sample)
+
+    def wait_ready(self, wait, generation, eventtime, clock):
+        with self.lock:
+            self._check_wait_owner(wait, generation)
+            sample = temperature_wait.current_sample(self.sensor, self.wait_sample)
+            temperature = temperature_wait.fresh_value(sample, clock(eventtime))
+            if temperature is not None:
+                wait.last_temperature = temperature
+                if not self.control.check_busy(eventtime, temperature, self.target_temp):
+                    return sample
+            return None
+
+    def _check_wait_owner(self, wait, generation):
+        if self.target_generation != generation:
+            raise wait.error("target ownership changed")
+
+    def confirm_wait(self, wait, generation, sample, clock):
+        with self.lock:
+            self._check_wait_owner(wait, generation)
+            eventtime = wait.check()
+            current = temperature_wait.current_sample(self.sensor, self.wait_sample)
+            return (current is sample
+                    and temperature_wait.fresh_value(sample, clock(eventtime)) is not None)
+
     def get_temp(self, eventtime):
         est_print_time = self.mcu_pwm.get_mcu().estimated_print_time(eventtime)
         quell_time = est_print_time - QUELL_STALE_TIME
@@ -144,14 +198,20 @@ class Heater:
         with self.lock:
             old_control = self.control
             self.control = control
-            self.target_temp = 0.
+            self._set_target_locked(0.)
         return old_control
+
     def alter_target(self, target_temp):
+        with self.lock:
+            self.alter_target_locked(target_temp)
+
+    def alter_target_locked(self, target_temp):
+        # Autotune calls from temperature_callback while holding this lock.
         self.check_finite_target(target_temp)
         self._check_phase1_target(target_temp)
         if target_temp:
             target_temp = max(self.min_temp, min(self.max_temp, target_temp))
-        self.target_temp = target_temp
+        self._set_target_locked(target_temp)
     def stats(self, eventtime):
         est_print_time = self.mcu_pwm.get_mcu().estimated_print_time(eventtime)
         if not self.printer.is_shutdown():
@@ -173,23 +233,24 @@ class Heater:
     cmd_SET_HEATER_TEMPERATURE_help = "Sets a heater temperature"
     def cmd_SET_HEATER_TEMPERATURE(self, gcmd):
         temp = gcmd.get_float('TARGET', 0.)
-        self.check_finite_target(temp)
-        self._check_phase1_target(temp)
-        # Start FLSUN Changes
-        wait = gcmd.get_float('WAIT', 0)
-        if ("extruder" in self.short_name):
-            gcode = self.printer.lookup_object('gcode')
-            if(temp > 0.5):
-                gcode.run_script_from_command("_RELAY_ON")
-        # End FLSUN Changes
+        self.check_target(temp)
+        wait = gcmd.get_float('WAIT', 0) == 1
         pheaters = self.printer.lookup_object('heaters')
-        # Start FLSUN Changes
-        #pheaters.set_temperature(self, temp)
-        if (wait==1):
-            pheaters.set_temperature(self, temp, True)
-        else:
-            pheaters.set_temperature(self, temp, False)
-        # End FLSUN Changes
+        before_set = None
+        if "extruder" in self.short_name and temp > 0.5:
+            gcode = self.printer.lookup_object('gcode')
+
+            def before_set(guard=None):
+                if guard is None:
+                    gcode.run_script_from_command("_RELAY_ON")
+                else:
+                    gcode.run_relay_script("_RELAY_ON", guard)
+        if wait:
+            pheaters.set_wait_temperature(gcmd, self, temp, before_set)
+            return
+        if before_set is not None:
+            before_set()
+        pheaters.set_temperature(self, temp, False)
 
 
 ######################################################################
@@ -279,8 +340,13 @@ class ControlPID:
 ######################################################################
 
 class PrinterHeaters:
+    _wait_cleanup_scopes = None
+
     def __init__(self, config):
         self.printer = config.get_printer()
+        self.heater_wait_timeout = temperature_wait.read_timeout(config, 'heater_wait_timeout')
+        self.sensor_wait_timeout = temperature_wait.read_timeout(config, 'sensor_wait_timeout')
+        self._wait_cleanup_scopes = {}
         self.sensor_factories = {}
         self.heaters = {}
         self.gcode_id_to_sensor = {}
@@ -398,12 +464,88 @@ class PrinterHeaters:
             if deadline is not None:
                 waketime = min(waketime, deadline)
             eventtime = reactor.pause(waketime)
+    def _record_wait_target(self, heater, generation):
+        if self._wait_cleanup_scopes:
+            for names, owned in self._wait_cleanup_scopes.get(getcurrent(), ()):
+                if heater.short_name in names:
+                    owned[heater] = generation
+
     def set_temperature(self, heater, temp, wait=False):
         toolhead = self.printer.lookup_object('toolhead')
         toolhead.register_lookahead_callback((lambda pt: None))
-        heater.set_temp(temp)
+        self._record_wait_target(heater, heater.set_temp(temp))
         if wait and temp:
             self._wait_for_temperature(heater)
+
+    def _clear_wait_targets(self, owned):
+        failed = False
+        for heater, generation in owned.items():
+            try:
+                heater.clear_wait_target(generation)
+            except Exception:
+                failed = True
+                logging.exception("Unable to clear an owned temperature wait target")
+        if failed:
+            try:
+                self.printer.invoke_shutdown("Unable to clear temperature wait target")
+            except Exception:
+                logging.exception("Unable to dispatch temperature wait shutdown")
+
+    def run_with_wait_cleanup(self, names, run, context):
+        # A nested script shares its command greenlet. Other reactor callbacks
+        # do not acquire this workflow's ownership.
+        task = getcurrent()
+        scopes = self._wait_cleanup_scopes.setdefault(task, [])
+        owned = {}
+        scopes.append((names, owned))
+        try:
+            run(context)
+        except self.printer.command_error as exc:
+            if getattr(exc, 'temperature_wait_failed', False):
+                self._clear_wait_targets(owned)
+            raise
+        finally:
+            scopes.pop()
+            if not scopes:
+                del self._wait_cleanup_scopes[task]
+
+    def set_wait_temperature(self, gcmd, heater, temp, before_set=None):
+        heater.check_target(temp)
+        if not temp or self.printer.get_start_args().get('debugoutput') is not None:
+            if before_set is not None:
+                before_set()
+            self.set_temperature(heater, temp)
+            return
+        wait = temperature_wait.TemperatureWait(
+            self.printer, gcmd, "%s target %.2f C" % (heater.short_name, temp),
+            self.heater_wait_timeout)
+        expected = heater.target_generation
+        generation = None
+
+        def allow_relay():
+            return (not heater.phase1_inhibit and heater.target_generation == expected
+                    and wait.allows_effect())
+
+        try:
+            wait.check()
+            clock = self.printer.lookup_object('mcu').estimated_print_time
+            if before_set is not None:
+                before_set(allow_relay)
+            wait.check()
+            toolhead = self.printer.lookup_object('toolhead')
+            toolhead.register_lookahead_callback(lambda pt: None)
+            generation = heater.set_wait_target(temp, wait, expected)
+            expected = generation
+            self._record_wait_target(heater, generation)
+            wait.run(lambda now: heater.wait_ready(wait, generation, now, clock),
+                     lambda now: gcmd.respond_raw(self._get_temp(now)),
+                     lambda sample: heater.confirm_wait(wait, generation, sample, clock))
+        except Exception:
+            wait.failed = True
+            if generation is not None:
+                self._clear_wait_targets({heater: generation})
+            raise
+
     cmd_TEMPERATURE_WAIT_help = "Wait for a temperature on a sensor"
     def cmd_TEMPERATURE_WAIT(self, gcmd):
         sensor_name = gcmd.get('SENSOR')
@@ -414,22 +556,29 @@ class PrinterHeaters:
         if min_temp == float('-inf') and max_temp == float('inf'):
             raise gcmd.error(
                 "Error on 'TEMPERATURE_WAIT': missing MINIMUM or MAXIMUM.")
+        if math.isnan(min_temp) or math.isnan(max_temp) or not min_temp < max_temp:
+            raise gcmd.error("TEMPERATURE_WAIT requires ordered temperature bounds")
         if self.printer.get_start_args().get('debugoutput') is not None:
             return
-        if sensor_name in self.heaters:
-            sensor = self.heaters[sensor_name]
-        else:
+        wait = temperature_wait.TemperatureWait(
+            self.printer, gcmd, sensor_name, self.sensor_wait_timeout)
+        wait.check()
+        sensor = self.heaters.get(sensor_name)
+        if sensor is None:
             sensor = self.printer.lookup_object(sensor_name)
-        toolhead = self.printer.lookup_object("toolhead")
-        reactor = self.printer.get_reactor()
-        eventtime = reactor.monotonic()
-        while not self.printer.is_shutdown():
-            temp, target = sensor.get_temp(eventtime)
-            if temp >= min_temp and temp <= max_temp:
-                return
-            print_time = toolhead.get_last_move_time()
-            gcmd.respond_raw(self._get_temp(eventtime))
-            eventtime = reactor.pause(eventtime + 1.)
+        sample = getattr(sensor, 'get_wait_sample', None)
+        if sample is None:
+            raise wait.error("has no sample freshness support")
+        clock = self.printer.lookup_object('mcu').estimated_print_time
+
+        def in_range(eventtime):
+            value = temperature_wait.fresh_value(sample(), clock(wait.check()))
+            if value is None:
+                return False
+            wait.last_temperature = value
+            return min_temp <= value <= max_temp
+
+        wait.run(in_range, lambda now: gcmd.respond_raw(self._get_temp(now)))
 
 def load_config(config):
     return PrinterHeaters(config)

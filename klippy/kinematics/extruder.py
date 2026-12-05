@@ -273,10 +273,20 @@ class PrinterExtruder:
         else:
             extruder = self.printer.lookup_object('toolhead').get_extruder()
         pheaters = self.printer.lookup_object('heaters')
-        pheaters.set_temperature(extruder.get_heater(), temp, wait)
+        heater = extruder.get_heater()
+        if wait:
+            pheaters.set_wait_temperature(gcmd, heater, temp)
+        else:
+            pheaters.set_temperature(heater, temp, False)
     def cmd_M109(self, gcmd):
         # Set Extruder Temperature and Wait
-        self.cmd_M104(gcmd, wait=True)
+        try:
+            self.cmd_M104(gcmd, wait=True)
+        except gcmd.error as exc:
+            # Earlier writes by the enclosing workflow still need cleanup
+            # when this wait fails before it can own a new heater target.
+            exc.temperature_wait_failed = True
+            raise
     cmd_ACTIVATE_EXTRUDER_help = "Change the active extruder"
     def cmd_ACTIVATE_EXTRUDER(self, gcmd):
         toolhead = self.printer.lookup_object('toolhead')
