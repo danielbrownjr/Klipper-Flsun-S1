@@ -14,6 +14,38 @@ from klippy.toolhead import ToolHead
 import test_sw015_temperature_wait as support
 
 
+class BMP388Registers:
+    """Inert Bosch STATUS and data registers with channel-specific read clears."""
+
+    def __init__(self):
+        self.status = 0
+        self.temp = 0x032000
+        self.pressure = 0x010203
+        self.reads = []
+        self.faults = {}
+
+    def i2c_read(self, registers, length):
+        address, = registers
+        key = (address, length)
+        self.reads.append(key)
+        if key in self.faults:
+            fault = self.faults.pop(key)
+            if isinstance(fault, Exception):
+                raise fault
+            response = fault
+        elif address == 0x03:
+            response = bytes((self.status,))
+        else:
+            assert 0x04 <= address and address + length <= 0x0a, key
+            frame = self.pressure.to_bytes(3, 'little') + self.temp.to_bytes(3, 'little')
+            response = frame[address - 0x04:address - 0x04 + length]
+        if 0x04 <= address < 0x07 and response:
+            self.status &= ~0x20
+        if address <= 0x09 and address + len(response) > 0x07:
+            self.status &= ~0x40
+        return {'response': response}
+
+
 class ReviewRegressions(unittest.TestCase):
     def fixture(self, limit=.15):
         f = support.Fixture(limit)
@@ -91,13 +123,23 @@ class ReviewRegressions(unittest.TestCase):
         f.sensor.sensor = chip
         return chip
 
+    def bmp388(self, f):
+        chip = self.producer(f)
+        chip.chip_type = 'BMP388'
+        chip.chip_registers = bme280.BMP388_REGS
+        chip.bmp388_temp_valid = False
+        chip.t_fine = 0.
+        chip.dig = dict.fromkeys((f'P{i}' for i in range(1, 12)), 0.)
+        chip.dig.update(T1=0., T2=1. / 8192, T3=0., P1=.25, P5=90000., P6=100.)
+        chip.i2c = BMP388Registers()
+        return chip, chip.i2c
+
     def test_r2_bmp388_first_and_missing_conversions_do_not_renew_evidence(self):
         f = self.fixture()
-        chip = self.producer(f)
-        chip.read_register = Mock(side_effect=([0], [0x20], [0], [0]))
-        chip._sample_bmp388_temp = Mock(return_value=25.)
+        chip, registers = self.bmp388(f)
         chip._sample_bmp388(f.start)
         self.assertIsNone(f.sensor.get_wait_sample())
+        registers.status = 0x40
         chip._sample_bmp388(f.start)
         sample = f.sensor.get_wait_sample()
         self.assertEqual(temperature_wait.fresh_value(sample, f.loop.monotonic()), 25.)
@@ -106,11 +148,103 @@ class ReviewRegressions(unittest.TestCase):
             chip._sample_bmp388(f.start)
             self.assertEqual(f.sensor.get_temp(f.start), (25., 0.))
             self.assertIsNone(f.sensor.get_wait_sample())
-        chip._sample_bmp388_temp.assert_called_once()
+        self.assertEqual(registers.reads, [(0x03, 1), (0x03, 1), (0x07, 3),
+                                          (0x03, 1), (0x03, 1)])
         f.start_script('TEMPERATURE_WAIT SENSOR="temperature_sensor chamber" MINIMUM=25\nMARK')
         f.run()
         self.assertEqual(f.trace, ['error'])
         self.assertIn('timed out', f.errors[0])
+
+    def test_n1_bmp388_commands_do_not_admit_pressure_or_temperature(self):
+        f = self.fixture()
+        chip, registers = self.bmp388(f)
+        for status in (0, 0x10):
+            registers.status = status
+            chip._sample_bmp388(f.start)
+            self.assertIsNone(f.sensor.get_wait_sample())
+        self.assertEqual(registers.reads, [(0x03, 1), (0x03, 1)])
+        self.assertEqual(chip.get_status(f.start), {'temperature': 0., 'pressure': 0.})
+
+    def test_n1_bmp388_pressure_only_cannot_certify_initial_temperature(self):
+        f = self.fixture()
+        chip, registers = self.bmp388(f)
+        registers.status = 0x20
+        chip._sample_bmp388(f.start)
+        self.assertIsNone(f.sensor.get_wait_sample())
+        self.assertEqual(chip.get_status(f.start), {'temperature': 0., 'pressure': 0.})
+        self.assertEqual(registers.reads, [(0x03, 1)])
+        self.assertEqual(registers.status, 0x20)
+
+    def test_n1_bmp388_both_ready_reads_one_paired_burst_without_command_ready(self):
+        f = self.fixture()
+        chip, registers = self.bmp388(f)
+        for command in (0x00, 0x10):
+            with self.subTest(command=command):
+                registers.status = 0x60 | command
+                registers.reads.clear()
+                chip._sample_bmp388(f.start)
+                self.assertEqual(registers.reads, [(0x03, 1), (0x04, 6)])
+                self.assertEqual(registers.status, command)
+                self.assertEqual(f.sensor.get_wait_sample()[1], 25.)
+                self.assertAlmostEqual(chip.pressure, 1090.1275)
+
+    def test_n1_bmp388_pressure_only_uses_valid_compensation_without_renewal(self):
+        f = self.fixture()
+        chip, registers = self.bmp388(f)
+        registers.status = 0x40
+        chip._sample_bmp388(f.start)
+        self.assertIsNotNone(f.sensor.get_wait_sample())
+        self.assertEqual(registers.status, 0)
+        registers.temp = 0x064000
+        registers.status = 0x20
+        registers.reads.clear()
+        chip._sample_bmp388(f.start)
+        self.assertEqual(registers.reads, [(0x03, 1), (0x04, 3)])
+        self.assertEqual(registers.status, 0)
+        self.assertAlmostEqual(chip.pressure, 1090.1275)
+        self.assertEqual(f.sensor.get_temp(f.start), (25., 0.))
+        self.assertIsNone(f.sensor.get_wait_sample())
+        f.start_script('TEMPERATURE_WAIT SENSOR="temperature_sensor chamber" MINIMUM=25\nMARK')
+        f.run()
+        self.assertEqual(f.trace, ['error'])
+
+    def test_n1_bmp388_invalid_lengths_and_transport_errors_withdraw_origin(self):
+        for status, register, failure in (
+                (0x60, (0x03, 1), b''), (0x60, (0x03, 1), b'\x60\x00'),
+                (0x40, (0x07, 3), b'\x00\x01'), (0x60, (0x04, 6), b'\x00' * 5),
+                (0x60, (0x04, 6), OSError('inert I2C failure'))):
+            with self.subTest(status=status, register=register, failure=failure):
+                f = self.fixture()
+                chip, registers = self.bmp388(f)
+                registers.status = 0x60
+                chip._sample_bmp388(f.start)
+                before = chip.get_status(f.start)
+                callback = Mock(wraps=chip._callback)
+                chip.setup_callback(callback)
+                registers.status = status
+                registers.faults[register] = failure
+                with self.assertRaises(OSError):
+                    chip._sample_bmp388(f.start)
+                self.assertIsNone(f.sensor.get_wait_sample())
+                self.assertEqual(chip.get_status(f.start), before)
+                callback.assert_not_called()
+                registers.status = 0x20
+                registers.reads.clear()
+                chip._sample_bmp388(f.start)
+                self.assertEqual(registers.reads, [(0x03, 1)])
+                self.assertEqual(chip.get_status(f.start), before)
+                callback.assert_called_once()
+
+    def test_n1_bmp388_out_of_range_requests_shutdown_without_provenance(self):
+        f = self.fixture()
+        chip, registers = self.bmp388(f)
+        chip.max_temp = 24.
+        registers.status = 0x60
+        chip._sample_bmp388(f.start)
+        f.printer.invoke_shutdown.assert_called_once()
+        self.assertEqual(f.sensor.get_temp(f.start), (25., 0.))
+        self.assertIsNone(f.sensor.get_wait_sample())
+        self.assertEqual(chip.pressure, 0.)
 
     def test_r2_bme680_invalid_temperature_preserves_cache_and_revokes_origin(self):
         f = self.fixture()
