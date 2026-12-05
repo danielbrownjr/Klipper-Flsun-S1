@@ -37,8 +37,6 @@ the generous support from our
 
 See the [FLSUN S1 Open Source Edition wiki](https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html) for upstream OSE documentation and installation material.
 
-<a href="https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html" target="_blank"><img width="350" src="https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition/blob/main/docs/assets/images/open-source-edition.png?raw=true" alt="FLSUN S1 Open Source Edition"></a>
-
 ## FLSUN S1 primary blower cooldown
 
 For SW-016, take Klipper host source and
