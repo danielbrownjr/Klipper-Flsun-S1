@@ -4,7 +4,7 @@ The accepted development tree includes bounded temperature waits, heater-admissi
 
 ## Held work
 
-Persistence work in [PR #4](https://github.com/danielbrownjr/swuf/pull/4) and [PR #6](https://github.com/danielbrownjr/swuf/pull/6) remains held pending applicable timing and recovery qualification. [PR #8](https://github.com/danielbrownjr/swuf/pull/8) is a separate research branch.
+Persistence work in [PR #4](https://github.com/thetechbenders/swuf/pull/4) and [PR #6](https://github.com/thetechbenders/swuf/pull/6) remains held pending applicable timing and recovery qualification. [PR #8](https://github.com/thetechbenders/swuf/pull/8) is a separate research branch.
 
 ## Qualification gates
 
