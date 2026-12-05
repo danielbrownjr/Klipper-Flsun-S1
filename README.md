@@ -2,7 +2,7 @@
 
 **Move fast. (Don't) break things.**
 
-SWUF is an independent Klipper fork focused on reliability and safety-related firmware behavior for the FLSUN S1 and S1 Pro Open Source Edition. It builds on Klipper and the FLSUN Open Source Edition work of Guilouz and other contributors. SWUF is developed independently of FLSUN.
+SWUF is an independent Klipper fork focused on reliability and safety-related firmware behavior for FLSUN S1 and S1 Pro printers running Guilouz's Open Source Edition. It builds on Klipper and the Open Source Edition work of Guilouz and other contributors. SWUF is not affiliated with, endorsed by or certified by FLSUN.
 
 ## Development status
 

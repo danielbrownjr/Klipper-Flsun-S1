@@ -4,13 +4,14 @@ The accepted source baseline is [`211be039600c0cb7209012456d953ffc177f65b8`](htt
 
 | Evidence | Observed result |
 | --- | --- |
+| Historical x86-64 host unit suite | 167/167 in normal order and 167/167 in reverse order, zero skips, using the isolated dependency profile in the [test README](../../test/README.md). |
 | Historical native ARM unit suite | 167/167 in normal order and 167/167 in reverse order, with zero skips. The run used a separate offline ARM hard-float fixture with 4 KiB pages and CPython 3.13.5. It qualifies that source tree on the observed fixture profile. |
-| Focused inert configuration review | 13 affected template values matched the public Git source and compiled under the deployed Jinja version. Thirteen macro registrations, including the unchanged clear helper, and ten inert fixture groups passed. The fixtures covered paired startup registration, command ordering, expected error paths, cooldown and ownership cleanup. |
+| Focused inert configuration review | On the isolated native ARM fixture, 13 affected template values matched the public Git source and compiled under the deployed Jinja version. Thirteen macro registrations, including the unchanged clear helper, and ten inert fixture groups passed. The fixtures covered paired startup registration, command ordering, expected error paths, cooldown and ownership cleanup. |
 | S1 Pro cold startup | On December 5, 2026, the exact source and paired active configuration passed one supervised cold startup. Klipper reached Ready, Moonraker connected and the operator confirmed KlipperScreen Ready. The paired configuration, existing mesh and saved state were verified. The operator reported no unintended heating or movement with independent safeguards in place. Physical observations are operator-attested. |
 
 ## Reproducing the public unit tests
 
-Use the exact commit above in a local checkout and follow the dependencies and isolation guidance in the [test README](../../test/README.md). From the repository root, leave `PYTHONPATH` unset and run with the isolated environment's interpreter.
+These commands reproduce the public host-suite workflow, not the native ARM or on-device qualification. Use the exact commit above in a local checkout and follow the x86-64 dependency profile and isolation guidance in the [test README](../../test/README.md). The native ARM library profile is listed in [Compatibility](Compatibility.md). From the repository root, leave `PYTHONPATH` unset and run with the isolated environment's interpreter.
 
 ```sh
 git rev-parse HEAD 'HEAD^{tree}'

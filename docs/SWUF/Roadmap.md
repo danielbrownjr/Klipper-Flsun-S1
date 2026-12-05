@@ -18,4 +18,4 @@ Persistence work in [PR #4](https://github.com/danielbrownjr/swuf/pull/4) and [P
 | G6 – Production recovery | Unpassed. |
 | G7 – Hosted CI | Unavailable for the source-only integration. |
 
-SW-001 remains open for drybox sensor measurement time, validity and stale-data handling. N2 remains open for combined-sensor cadence and freshness on target. SW-015 remains open for remaining applicable target qualification.
+The G-gates above and SW/N identifiers refer to the project's internal qualification and repair records; the descriptions below summarize their public status. SW-001 (drybox sample provenance) remains open for drybox sensor measurement time, validity and stale-data handling. N2 remains open for combined-sensor cadence and freshness on target. SW-015 remains open for remaining applicable target qualification.
