@@ -1,29 +1,25 @@
-# Klipper for FLSUN S1
+# SWUF: Close-to-source Klipper for FLSUN S1/S1 Pro
 
-[![Klipper](docs/img/klipper-logo-small.png)](https://www.klipper3d.org/)
+## Move Fast. (Don't) Break Things.
 
-Klipper is a 3d-Printer firmware. It combines the power of a general
-purpose computer with one or more micro-controllers. See the
-[features document](https://www.klipper3d.org/Features.html) for more
-information on why you should use Klipper.
+SWUF (Shockwave Unfucked) is Daniel Brown's independent Klipper fork based on the FLSUN S1
+Open Source Edition. The work focuses on failure handling, bounded repairs and
+reproducible evidence for the FLSUN S1 Pro under qualification.
 
-To begin using Klipper start by
-[installing](https://www.klipper3d.org/Installation.html) it.
+## Start here
 
-Klipper is Free Software. See the [license](COPYING) or read the
-[documentation](https://www.klipper3d.org/Overview.html). We depend on
-the generous support from our
-[sponsors](https://www.klipper3d.org/Sponsors.html).
+- [Engineering notes](docs/Shockwave.md) for the work under qualification and its safety boundaries.
+- [Klipper technical reference](docs/Overview.md) for configuration, G-code and internals.
+- [Host test guide](test/README.md) for offline regression checks.
+- [FLSUN OSE wiki](https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html) for device-specific background.
+- [Reporting problems](docs/Shockwave.md#reporting-problems) for the evidence to include.
 
-<br />
+## Qualification status
 
-## About
-
-This version of Klipper is compatible with FLSUN S1.
-
-Wiki is available here:
-
-<a href="https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html" target="_blank"><img width="350" src="https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition/blob/main/docs/assets/images/open-source-edition.png?raw=true"></a>
+**Experimental source. NOT DEVICE READY.** Cold deployment is NO-GO. Drybox
+heating and heated printing remain on hold. Host tests establish command
+behavior on the tested source. Electrical, thermal and physical acceptance
+remain open.
 
 ## FLSUN S1 primary blower cooldown
 
@@ -52,3 +48,9 @@ the matched pair.
 
 Host unit results cover command ordering and ownership. Device qualification
 and deployment require separate acceptance.
+
+## Provenance and license
+
+SWUF builds on [Klipper](https://github.com/Klipper3d/klipper) and
+[Guilouz's FLSUN S1 Open Source Edition](https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition).
+See [project credits](docs/Sponsors.md) and the [GNU GPL license](COPYING).

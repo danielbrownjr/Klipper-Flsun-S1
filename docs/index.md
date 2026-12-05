@@ -1,19 +1,16 @@
 ---
 hide:
   - toc
-title: Welcome
+title: Shockwave
 ---
 
-![](img/klipper-logo.png){ .center-image }
+# Shockwave
 
-The Klipper firmware controls 3d-Printers. It combines the power of a
-general purpose computer with one or more micro-controllers. See the
-[features document](Features.md) for more information on why you
-should use the Klipper software.
+Experimental Klipper source based on the FLSUN S1 Open Source Edition. Cold
+deployment is NO-GO. Drybox heating and heated printing remain on hold.
 
-Start by [installing Klipper software](Installation.md).
-
-Klipper software is Free Software. Read the
-[documentation](Overview.md), see the [license](../COPYING), or
-[download](https://github.com/Klipper3d/Klipper) the software. We
-depend on the generous support from our [sponsors](Sponsors.md).
+- [Shockwave engineering notes](Shockwave.md)
+- [Klipper technical reference](Overview.md)
+- [Configuration reference](Config_Reference.md)
+- [Project credits](Sponsors.md)
+- [GNU GPL license](../COPYING)

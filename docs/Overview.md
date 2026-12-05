@@ -1,8 +1,9 @@
 # Overview
 
-Welcome to the Klipper documentation. If new to Klipper, start with
-the [features](Features.md) and [installation](Installation.md)
-documents.
+This reference covers upstream Klipper [features](Features.md),
+[installation](Installation.md) and configuration. For the experimental FLSUN
+fork, start with the [Shockwave engineering notes](Shockwave.md) and their
+qualification boundaries.
 
 ## Overview information
 

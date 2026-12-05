@@ -1,20 +1,15 @@
-This directory defines the https://www.klipper3d.org/ website. The
-site is hosted using "github pages". The
-.github/workflows/klipper3d-deploy.yaml tool uses mkdocs (
-https://www.mkdocs.org/ ) to automatically convert the markdown files
-in the docs/ directory to html. In addition to the files in this
-directory, the docs/CNAME file also controls the website generation.
+This directory configures the Shockwave English documentation with MkDocs.
+Build from the repository root in an isolated Python 3.10 virtual environment:
 
-To test deploy the main English site locally one can use commands
-similar to the following:
+    python3.10 -m venv /path/to/mkdocs-env
+    /path/to/mkdocs-env/bin/python -m pip install -r docs/_klipper3d/mkdocs-requirements.txt
+    /path/to/mkdocs-env/bin/mkdocs build -f docs/_klipper3d/mkdocs.yml
 
-virtualenv ~/mkdocs-env && ~/python-env/bin/pip install -r ~/klipper/docs/_klipper3d/mkdocs-requirements.txt
-cd ~/klipper && ~/mkdocs-env/bin/mkdocs serve --config-file ~/klipper/docs/_klipper3d/mkdocs.yml -a 0.0.0.0:8000
+The pinned Python Markdown extension uses inline regular expression flags
+that Python 3.11 and newer reject. MkDocs 1.2 also warns when the same source
+directory contains both index.md and README.md. The build uses index.md.
+GitHub uses README.md as the introduction when browsing docs/.
 
-To test deploy the multi-language site locally one can use commands
-similar to the following:
-
-virtualenv ~/mkdocs-env && ~/python-env/bin/pip install -r ~/klipper/docs/_klipper3d/mkdocs-requirements.txt
-source ~/mkdocs-env/bin/activate
-cd ~/klipper && ./docs/_klipper3d/build-translations.sh
-cd ~/klipper/site/ && python3 -m http.server 8000
+The optional build-translations.sh wrapper also builds localized upstream
+Klipper pages. It downloads the separate klipper-translations repository and
+requires its layout and the MkDocs executable on PATH.

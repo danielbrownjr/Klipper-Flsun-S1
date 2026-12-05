@@ -1,6 +1,7 @@
 # Contact
 
-This document provides contact information for Klipper.
+For Shockwave, see the [fork reporting guidance](Shockwave.md#reporting-problems).
+The channels below serve the upstream Klipper community.
 
 ## Discourse Forum
 
@@ -132,10 +133,3 @@ There are several
 you have questions on the code then you can also ask in the
 [Klipper Discourse Forum](#discourse-forum) or on the
 [Klipper Discord Chat](#discord-chat).
-
-## Professional Services
-
-![](img/klipper-logo-small.png)
-
-Custom software development, software support, and solutions:
-[https://ko-fi.com/koconnor](https://ko-fi.com/koconnor)

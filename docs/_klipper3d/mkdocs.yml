@@ -1,13 +1,13 @@
-# Main configuration file for mkdocs generation of klipper3d.org website
+# Main configuration for the Shockwave English documentation
 
 # Note that the build-translations.sh script expects a certain file
 # layout.  See that script and the README file for more details.
 
 # Site and directory configuration
-site_name: Klipper documentation
-repo_url: https://github.com/Klipper3d/klipper
-repo_name: Klipper3d/klipper
-edit_uri: blob/master/docs/
+site_name: Shockwave documentation
+repo_url: https://github.com/danielbrownjr/Klipper-Flsun-S1
+repo_name: danielbrownjr/Klipper-Flsun-S1
+edit_uri: blob/shockwave/stable/docs/
 use_directory_urls: False
 docs_dir: '../'
 site_dir: '../../site/'
@@ -66,13 +66,12 @@ theme:
 extra_css:
   - _klipper3d/css/extra.css
 
-# Site usage statistics
+# Language selection
 extra:
-  # https://squidfunk.github.io/mkdocs-material/setup/setting-up-site-analytics/#site-search-tracking
-  analytics:
-    provider: google
-    property: G-VEN1PGNQL4
-  # Language Selection
+  fork_pages:
+    - index.md
+    - Shockwave.md
+    - Sponsors.md
   alternate:
     - name: English
       link: /
@@ -81,6 +80,8 @@ extra:
 
 # Navigation hierarchy (this should mimic the layout of Overview.md)
 nav:
+  - Home: index.md
+  - Shockwave.md
   - Overview.md
   - Features.md
   - FAQ.md
