@@ -6,7 +6,7 @@ SWUF is an independent Klipper fork focused on reliability and safety-related fi
 
 ## Development status
 
-[shockwave/stable](https://github.com/danielbrownjr/swuf/tree/shockwave/stable) contains the accepted development source baseline. On December 5, 2026, one S1 Pro passed a supervised cold startup using [commit `211be039600c`](https://github.com/danielbrownjr/swuf/commit/211be039600c0cb7209012456d953ffc177f65b8) and its matched printer configuration. Klipper reported Ready, Moonraker connected, and the operator confirmed KlipperScreen Ready. The existing mesh and calibration data were retained.
+[shockwave/stable](https://github.com/thetechbenders/swuf/tree/shockwave/stable) contains the accepted development source baseline. On December 5, 2026, one S1 Pro passed a supervised cold startup using [commit `211be039600c`](https://github.com/thetechbenders/swuf/commit/211be039600c0cb7209012456d953ffc177f65b8) and its matched printer configuration. Klipper reported Ready, Moonraker connected, and the operator confirmed KlipperScreen Ready. The existing mesh and calibration data were retained.
 
 Drybox heating and heated printing remain on hold for the observed machine. The milestone covers startup only, and SWUF has no public release or general installation recommendation.
 
@@ -36,8 +36,6 @@ the generous support from our
 ## FLSUN Open Source Edition
 
 See the [FLSUN S1 Open Source Edition wiki](https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html) for upstream OSE documentation and installation material.
-
-<a href="https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html" target="_blank"><img width="350" src="https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition/blob/main/docs/assets/images/open-source-edition.png?raw=true" alt="FLSUN S1 Open Source Edition"></a>
 
 ## FLSUN S1 primary blower cooldown
 
