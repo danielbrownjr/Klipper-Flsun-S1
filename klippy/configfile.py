@@ -4,6 +4,10 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import sys, os, glob, re, time, logging, configparser, io
+if __package__:
+    from . import atomic_file
+else:
+    import atomic_file
 
 error = configparser.Error
 
@@ -387,21 +391,16 @@ class ConfigAutoSave:
         # Determine filenames
         datestr = time.strftime("-%Y%m%d_%H%M%S")
         backup_name = cfgname + datestr
-        temp_name = cfgname + "_autosave"
         if cfgname.endswith(".cfg"):
             backup_name = cfgname[:-4] + datestr + ".cfg"
-            temp_name = cfgname[:-4] + "_autosave.cfg"
-        # Create new config file with temporary name and swap with main config
         logging.info("SAVE_CONFIG to '%s' (backup in '%s')",
                      cfgname, backup_name)
         try:
-            f = open(temp_name, 'w')
-            f.write(data)
-            f.close()
-            os.rename(cfgname, backup_name)
-            os.rename(temp_name, cfgname)
-        except:
-            msg = "Unable to write config file during SAVE_CONFIG"
+            atomic_file.replace_text(cfgname, lambda stream: stream.write(data), backup_name)
+        except atomic_file.DurabilityUncertain as exc:
+            raise gcmd.error(str(exc))
+        except (OSError, ValueError) as exc:
+            msg = "Unable to write config file during SAVE_CONFIG: %s" % exc
             logging.exception(msg)
             raise gcmd.error(msg)
         # Request a restart
