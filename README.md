@@ -2,15 +2,20 @@
 
 **Move fast. (Don't) break things.**
 
-SWUF is an independent, community-developed Klipper fork focused on reliability, maintainability and safety-related firmware improvements for the FLSUN S1/S1 Pro Open Source Edition. It builds on the work of the Klipper project, FLSUN and the Open Source Edition contributors, including Guilouz. It is not an official FLSUN release or an endorsement by FLSUN.
+SWUF is an independent Klipper fork focused on reliability and safety-related firmware behavior for the FLSUN S1 and S1 Pro Open Source Edition. It builds on Klipper and the FLSUN Open Source Edition work of Guilouz and other contributors. SWUF is developed independently of FLSUN.
 
 ## Development status
 
-The first supervised cold startup on an S1 Pro was successful on December 5, 2026, using [commit `211be039600c`](https://github.com/danielbrownjr/swuf/commit/211be039600c0cb7209012456d953ffc177f65b8) and its matched printer configuration. Klipper reported Ready, Moonraker connected, KlipperScreen was operational, and the existing mesh and calibration data were retained. No heating, motion or print qualification was performed during that window.
+[shockwave/stable](https://github.com/danielbrownjr/swuf/tree/shockwave/stable) contains the accepted development source baseline. On December 5, 2026, one S1 Pro passed a supervised cold startup using [commit `211be039600c`](https://github.com/danielbrownjr/swuf/commit/211be039600c0cb7209012456d953ffc177f65b8) and its matched printer configuration. Klipper reported Ready, Moonraker connected, and the operator confirmed KlipperScreen Ready. The existing mesh and calibration data were retained.
 
-The [`shockwave/stable`](https://github.com/danielbrownjr/swuf/tree/shockwave/stable) branch contains the accepted source baseline. The branch name does not imply production or thermal qualification. Heated printing and drybox heating remain on hold for the tested machine; this is development firmware, not an installation recommendation for other printers.
+Drybox heating and heated printing remain on hold for the observed machine. The milestone covers startup only, and SWUF has no public release or general installation recommendation.
 
-Current development focuses on bounded temperature waits, sensor freshness, heater shutdown and command ownership, primary blower lifecycle, bounded logging, and reliable state persistence and recovery. Pending persistence work is not represented as complete. Source-only qualification and a supervised cold startup are distinct from hardware and printing acceptance.
+- [Architecture](docs/SWUF/Architecture.md) describes the host, MCU and configuration boundaries.
+- [Compatibility](docs/SWUF/Compatibility.md) records the intended models and the observed test profile.
+- [Validation](docs/SWUF/Validation.md) lists exact revisions, test instructions and evidence.
+- [Roadmap](docs/SWUF/Roadmap.md) tracks remaining qualification and held work.
+- [Changelog](CHANGELOG.md) summarizes the development baseline.
+- [Contributing](CONTRIBUTING.md) explains how to prepare a focused change.
 
 ## Upstream Klipper
 
@@ -21,23 +26,18 @@ purpose computer with one or more micro-controllers. See the
 [features document](https://www.klipper3d.org/Features.html) for more
 information on why you should use Klipper.
 
-To begin using Klipper start by
-[installing](https://www.klipper3d.org/Installation.html) it.
+The [Klipper installation guide](https://www.klipper3d.org/Installation.html) covers upstream Klipper. For the status of this fork, see [SWUF compatibility](docs/SWUF/Compatibility.md).
 
 Klipper is Free Software. See the [license](COPYING) or read the
 [documentation](https://www.klipper3d.org/Overview.html). We depend on
 the generous support from our
 [sponsors](https://www.klipper3d.org/Sponsors.html).
 
-<br />
+## FLSUN Open Source Edition
 
-## About
+See the [FLSUN S1 Open Source Edition wiki](https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html) for upstream OSE documentation and installation material.
 
-This version of Klipper is compatible with FLSUN S1.
-
-Wiki is available here:
-
-<a href="https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html" target="_blank"><img width="350" src="https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition/blob/main/docs/assets/images/open-source-edition.png?raw=true"></a>
+<a href="https://guilouz.github.io/FLSUN-S1-Open-Source-Edition/home.html" target="_blank"><img width="350" src="https://github.com/Guilouz/FLSUN-S1-Open-Source-Edition/blob/main/docs/assets/images/open-source-edition.png?raw=true" alt="FLSUN S1 Open Source Edition"></a>
 
 ## FLSUN S1 primary blower cooldown
 
